@@ -1,0 +1,17 @@
+order_id,order_date,region,channel,category,units_sold,unit_price,revenue,profit
+ORD-0001,2026-10-01,North,Online,Electronics,1,600.0,600.0,120.0
+ORD-0002,2026-10-11,North,Online,Apparel,1,400.0,400.0,80.0
+ORD-0003,2026-11-01,North,Online,Electronics,1,250.0,250.0,50.0
+ORD-0004,2026-11-11,North,Online,Apparel,1,150.0,150.0,30.0
+ORD-0005,2026-10-01,South,Retail,Electronics,1,300.0,300.0,60.0
+ORD-0006,2026-10-11,South,Retail,Apparel,1,300.0,300.0,60.0
+ORD-0007,2026-11-01,South,Retail,Electronics,1,250.0,250.0,50.0
+ORD-0008,2026-11-11,South,Retail,Apparel,1,250.0,250.0,50.0
+ORD-0009,2026-10-01,East,Partner,Electronics,1,200.0,200.0,40.0
+ORD-0010,2026-10-11,East,Partner,Apparel,1,200.0,200.0,40.0
+ORD-0011,2026-11-01,East,Partner,Electronics,1,175.0,175.0,35.0
+ORD-0012,2026-11-11,East,Partner,Apparel,1,175.0,175.0,35.0
+ORD-0013,2026-10-01,West,Online,Electronics,1,150.0,150.0,30.0
+ORD-0014,2026-10-11,West,Online,Apparel,1,150.0,150.0,30.0
+ORD-0015,2026-11-01,West,Online,Electronics,1,125.0,125.0,25.0
+ORD-0016,2026-11-11,West,Online,Apparel,1,125.0,125.0,25.0

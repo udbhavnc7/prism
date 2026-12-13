@@ -1,0 +1,267 @@
+[
+  {
+    "name": "compare_periods_revenue_by_region",
+    "mode": "analysis",
+    "plan": {
+      "dataset_version": "dv_placeholder",
+      "operation": "compare_periods",
+      "comparison_period": {
+        "temporal_column": "order_date",
+        "period_a": { "start": "2026-10-01", "end": "2026-10-31", "label": "October 2026" },
+        "period_b": { "start": "2026-11-01", "end": "2026-11-30", "label": "November 2026" },
+        "metric_aggregations": [{ "column": "revenue", "func": "sum", "alias": null }],
+        "group_by": ["region"]
+      },
+      "sort": [{ "column": "sum_revenue_delta", "direction": "asc" }],
+      "limit": 10,
+      "chart_hint": "bar",
+      "description": "Revenue change by region: October 2026 to November 2026"
+    },
+    "expected_row_count": 4,
+    "expected_columns": ["region", "sum_revenue_a", "sum_revenue_b", "sum_revenue_delta", "sum_revenue_pct_change", "sum_revenue_share_of_delta"],
+    "cell_assertions": [
+      { "row": 0, "column": "region", "equals": "North" },
+      { "row": 0, "column": "sum_revenue_delta", "equals": -600.0 },
+      { "row": 0, "column": "sum_revenue_share_of_delta", "equals": 75.0 }
+    ]
+  },
+  {
+    "name": "aggregate_revenue_by_region",
+    "mode": "analysis",
+    "plan": {
+      "dataset_version": "dv_placeholder",
+      "operation": "aggregate",
+      "group_by": ["region"],
+      "filters": [],
+      "aggregations": [{ "column": "revenue", "func": "sum", "alias": null }],
+      "sort": [{ "column": "sum_revenue", "direction": "desc" }],
+      "limit": 10,
+      "chart_hint": "bar",
+      "description": "Total revenue by region"
+    },
+    "expected_row_count": 4,
+    "expected_columns": ["region", "sum_revenue"],
+    "cell_assertions": [
+      { "row": 0, "column": "region", "equals": "North" },
+      { "row": 0, "column": "sum_revenue", "equals": 1400.0 }
+    ]
+  },
+  {
+    "name": "invalid_plan_refused",
+    "mode": "analysis",
+    "plan": {
+      "dataset_version": "dv_placeholder",
+      "operation": "aggregate",
+      "group_by": ["no_such_column"],
+      "filters": [],
+      "aggregations": [{ "column": "revenue", "func": "sum", "alias": null }],
+      "sort": [],
+      "limit": 10,
+      "chart_hint": "auto",
+      "description": "Invalid plan"
+    },
+    "expected_outcome": "validation_error"
+  },
+  {
+    "name": "anomaly_iqr_revenue",
+    "mode": "anomaly",
+    "plan": {
+      "dataset_version": "dv_placeholder",
+      "column": "revenue",
+      "method": "iqr",
+      "threshold": 1.5,
+      "group_by": [],
+      "filters": [],
+      "limit": 50,
+      "description": "Revenue anomalies (IQR)"
+    },
+    "run_assertions": {
+      "rows_scanned": 16
+    },
+    "manifest_assertions": {
+      "rows_scanned": 16,
+      "anomalies_found": 1
+    }
+  },
+  {
+    "name": "cluster_revenue_profit_k2",
+    "mode": "cluster",
+    "plan": {
+      "dataset_version": "dv_placeholder",
+      "features": ["revenue", "profit"],
+      "n_clusters": 2,
+      "filters": [],
+      "description": "Cluster by revenue and profit"
+    },
+    "run_assertions": {
+      "k": 2
+    },
+    "manifest_assertions": {
+      "k": 2,
+      "rows_used": 16
+    }
+  },
+  {
+    "name": "scenario_revenue_plus_10pct",
+    "mode": "scenario",
+    "plan": {
+      "dataset_version": "dv_placeholder",
+      "measure_column": "revenue",
+      "aggregation": "sum",
+      "group_by": ["region"],
+      "filters": [],
+      "adjustment": { "column": "revenue", "mode": "pct", "value": 0.1 },
+      "limit": 10,
+      "description": "Revenue +10%"
+    },
+    "manifest_assertions": {
+      "rows_scanned": 16,
+      "groups": 4
+    }
+  },
+  {
+    "name": "join_sales_regions_preview",
+    "mode": "join",
+    "plan": {
+      "left_version": "sales",
+      "right_version": "regions",
+      "left_key": "region",
+      "right_key": "region",
+      "how": "inner",
+      "group_by": [],
+      "measure": null,
+      "aggregation": "sum",
+      "preview_limit": 20,
+      "description": "Join sales to regions"
+    },
+    "manifest_assertions": {
+      "joined_rows": 16
+    }
+  },
+  {
+    "name": "forecast_revenue_monthly",
+    "mode": "forecast",
+    "dataset": "timeseries",
+    "plan": {
+      "dataset_version": "dv_placeholder",
+      "temporal_column": "month",
+      "measure_column": "revenue",
+      "aggregation": "sum",
+      "time_grain": "month",
+      "horizon": 3,
+      "backtest_folds": 2
+    },
+    "manifest_assertions": {
+      "horizon": 3,
+      "backtest_folds": 2,
+      "series_length": 24
+    },
+    "run_assertions": {
+      "forecast": { "__len__": 3 }
+    }
+  },
+  {
+    "name": "insight_scan_sales",
+    "mode": "insight",
+    "dataset": "sales",
+    "plan": {
+      "dataset_version": "dv_placeholder",
+      "kinds": ["outlier_group", "correlation", "distribution", "period_change"],
+      "temporal_column": "order_date",
+      "measure_columns": ["revenue", "profit"],
+      "dimension_columns": ["region", "channel"],
+      "max_insights": 10
+    },
+    "manifest_assertions": {
+      "reported": { "gte": 0 }
+    }
+  },
+  {
+    "name": "nl_sales_top_2_regions_revenue",
+    "mode": "analysis",
+    "dataset": "sales",
+    "question": "Top 2 regions by revenue",
+    "expected_row_count": 2,
+    "expected_chart": "bar",
+    "cell_assertions": [
+      { "row": 0, "column": "region", "equals": "North" },
+      { "row": 0, "column": "sum_revenue", "equals": 1400.0 }
+    ]
+  },
+  {
+    "name": "nl_sales_filtered_category_for_north",
+    "mode": "analysis",
+    "dataset": "sales",
+    "question": "Show revenue by category for North",
+    "expected_row_count": 2,
+    "expected_chart": "bar",
+    "cell_assertions": [
+      { "row": 0, "column": "category", "equals": "Electronics" },
+      { "row": 0, "column": "sum_revenue", "equals": 850.0 }
+    ]
+  },
+  {
+    "name": "nl_sales_ambiguous_metric_clarifies",
+    "mode": "analysis",
+    "dataset": "sales",
+    "question": "Compare October and November revenue vs profit by region",
+    "expected_outcome": "clarify"
+  },
+  {
+    "name": "nl_sales_distribution_revenue",
+    "mode": "analysis",
+    "dataset": "sales",
+    "question": "Show the distribution of revenue",
+    "expected_chart": "histogram"
+  },
+  {
+    "name": "nl_sales_trend_monthly",
+    "mode": "analysis",
+    "dataset": "sales",
+    "question": "Show revenue trend over time",
+    "expected_row_count": 2,
+    "expected_chart": "line"
+  },
+  {
+    "name": "nl_churn_count_by_contract",
+    "mode": "analysis",
+    "dataset": "churn",
+    "question": "How many accounts by contract_type",
+    "expected_row_count": 3,
+    "expected_chart": "bar"
+  },
+  {
+    "name": "nl_housing_avg_price_by_neighborhood",
+    "mode": "analysis",
+    "dataset": "housing",
+    "question": "Average price by neighborhood",
+    "expected_row_count": 4,
+    "expected_chart": "bar"
+  },
+  {
+    "name": "ml_churn_classification_beats_baseline",
+    "mode": "training",
+    "dataset": "churn",
+    "plan": {
+      "dataset_version": "dv_placeholder",
+      "task": "classification",
+      "target_column": "churned",
+      "split": { "strategy": "stratified", "test_size": 0.2, "seed": 42 },
+      "primary_metric": "f1_macro",
+      "cv_folds": 3
+    }
+  },
+  {
+    "name": "ml_housing_regression_mae_beats_baseline",
+    "mode": "training",
+    "dataset": "housing",
+    "plan": {
+      "dataset_version": "dv_placeholder",
+      "task": "regression",
+      "target_column": "price",
+      "split": { "strategy": "random", "test_size": 0.2, "seed": 42 },
+      "primary_metric": "mae",
+      "cv_folds": 3
+    }
+  }
+]

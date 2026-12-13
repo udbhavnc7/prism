@@ -1,0 +1,27 @@
+services:
+  prism:
+    build: .
+    container_name: prism-studio
+    ports:
+      - "127.0.0.1:${PRISM_PORT:-8000}:8000"
+    volumes:
+      - prism_var:/app/var
+    environment:
+      PRISM_STORAGE_DIR: /app/var
+      PRISM_MAX_UPLOAD_MB: "${PRISM_MAX_UPLOAD_MB:-100}"
+      PRISM_QUERY_MEMORY_LIMIT: "${PRISM_QUERY_MEMORY_LIMIT:-1GB}"
+      PRISM_QUERY_THREADS: "${PRISM_QUERY_THREADS:-2}"
+      PRISM_MAX_CONCURRENT_JOBS: "${PRISM_MAX_CONCURRENT_JOBS:-4}"
+      PRISM_CORS_ORIGINS: "${PRISM_CORS_ORIGINS:-}"
+      # Optional schema-only redacted LLM adapter (leave empty for 100% local planning)
+      PRISM_LLM_ENDPOINT: "${PRISM_LLM_ENDPOINT:-}"
+      PRISM_LLM_MODEL: "${PRISM_LLM_MODEL:-}"
+      PRISM_LLM_API_KEY: "${PRISM_LLM_API_KEY:-}"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    mem_limit: 2g
+    cpus: 2.0
+
+volumes:
+  prism_var:

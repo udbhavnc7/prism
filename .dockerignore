@@ -1,0 +1,14 @@
+.git
+.env
+.env.*
+*.db
+*.sqlite
+.screenshots
+.venv
+.pytest_cache
+__pycache__
+*.pyc
+var/
+web/node_modules
+web/dist
+10_PRISM_Project_Blueprint.pdf

@@ -1,0 +1,150 @@
+"""Dataset ingest: upload -> quarantine -> typed profile -> immutable Parquet.
+
+The raw upload is kept in a quarantine directory and never mutated. The
+executable artifact is a content-addressed Parquet file; the dataset version id
+and the content hash both travel with every downstream result so evidence can
+always be traced back to the exact bytes it was computed from.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from datetime import datetime, timezone
+from pathlib import Path
+
+import polars as pl
+
+from .config import Settings
+from .errors import IngestError, ResourceLimitError
+from .profile import profile_frame
+from .schemas import DatasetVersion
+
+SUPPORTED_SUFFIXES = {".csv", ".tsv", ".txt", ".xlsx", ".xlsm", ".parquet", ".json"}
+
+
+def validate_dataset_id(dataset_id: str) -> None:
+    if (dataset_id in {".", ".."} or len(dataset_id) > 150
+            or any(c in '/\\:*?"<>|' or ord(c) < 32 for c in dataset_id)):
+        raise IngestError("Dataset identifiers must fit in a single portable filename.")
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def read_tabular(path: Path) -> pl.DataFrame:
+    """Read a supported tabular file into a Polars frame."""
+    suffix = path.suffix.lower()
+    try:
+        if suffix == ".csv":
+            return pl.read_csv(path, infer_schema_length=10_000, try_parse_dates=True)
+        if suffix in {".tsv", ".txt"}:
+            return pl.read_csv(
+                path, separator="\t", infer_schema_length=10_000, try_parse_dates=True
+            )
+        if suffix in {".xlsx", ".xlsm"}:
+            try:
+                return pl.read_excel(path)
+            except Exception:
+                # Fall back to the openpyxl reader when the Polars Excel engine
+                # is unavailable in this environment.
+                import pandas as pd
+
+                return pl.from_pandas(pd.read_excel(path, engine="openpyxl"))
+        if suffix == ".parquet":
+            return pl.read_parquet(path)
+        if suffix == ".json":
+            return pl.read_json(path)
+    except IngestError:
+        raise
+    except Exception as exc:  # surface the parser failure as a client error
+        raise IngestError(f"Could not parse '{path.name}': {exc}") from exc
+    raise IngestError(
+        f"Unsupported file type '{suffix}'. Supported: {', '.join(sorted(SUPPORTED_SUFFIXES))}"
+    )
+
+
+def _enforce_limits(df: pl.DataFrame, settings: Settings) -> None:
+    if df.height > settings.max_rows:
+        raise ResourceLimitError(
+            f"Dataset has {df.height:,} rows which exceeds the {settings.max_rows:,} row limit."
+        )
+    if df.height == 0:
+        raise IngestError("Dataset contains no rows.")
+    if df.width > settings.max_columns:
+        raise ResourceLimitError(
+            f"Dataset has {df.width:,} columns which exceeds the {settings.max_columns:,} column limit."
+        )
+    if df.width == 0:
+        raise IngestError("Dataset contains no columns.")
+
+
+def _sanitize_frame(df: pl.DataFrame) -> pl.DataFrame:
+    """Coerce column names to strings and strip a leading index column."""
+    if df.width and str(df.columns[0]).strip().lower() in {"", "unnamed: 0", "index"}:
+        df = df.drop(df.columns[0])
+    rename = {c: str(c) for c in df.columns if not isinstance(c, str)}
+    if rename:
+        df = df.rename(rename)
+    return df
+
+
+def ingest_bytes(
+    filename: str,
+    data: bytes,
+    dataset_id: str,
+    version: int,
+    settings: Settings,
+    *,
+    owner: str = "local",
+) -> DatasetVersion:
+    """Turn raw upload bytes into a persisted, profiled, immutable version."""
+    validate_dataset_id(dataset_id)
+    settings.ensure_dirs()
+    if len(data) > settings.max_upload_bytes:
+        raise ResourceLimitError(
+            f"Upload is {len(data) / 1024 / 1024:.1f} MB which exceeds the "
+            f"{settings.max_upload_bytes / 1024 / 1024:.0f} MB limit."
+        )
+
+    content_hash = sha256_bytes(data)
+    name = Path(filename).name or "upload.csv"
+    suffix = Path(name).suffix.lower()
+
+    # 1. quarantine: keep the original bytes, unmodified, for audit.
+    quarantine = settings.uploads_dir / f"{dataset_id}_v{version}_{content_hash[:12]}{suffix}"
+    quarantine.write_bytes(data)
+
+    # 2. parse + validate against resource budgets.
+    df = _sanitize_frame(read_tabular(quarantine))
+    _enforce_limits(df, settings)
+
+    # 3. profile.
+    columns, warnings = profile_frame(df)
+
+    try:
+        duplicates = int(df.is_duplicated().sum())
+    except Exception:  # pragma: no cover
+        duplicates = 0
+    if duplicates:
+        warnings.append(
+            f"{duplicates:,} duplicate row(s) detected; results may double-count them."
+        )
+
+    # 4. persist the immutable, content-addressed executable artifact.
+    target = settings.datasets_dir / f"{dataset_id}_v{version}_{content_hash[:12]}.parquet"
+    df.write_parquet(target)
+
+    return DatasetVersion(
+        id=f"{dataset_id}:v{version}",
+        dataset_id=dataset_id,
+        version=version,
+        content_hash=content_hash,
+        parquet_path=str(target.resolve()),
+        rows=df.height,
+        size_bytes=target.stat().st_size,
+        columns=columns,
+        created_at=datetime.now(timezone.utc),
+        warnings=warnings,
+        owner=owner,
+    )

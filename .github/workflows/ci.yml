@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: prism-ci-only
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 12
+    env:
+      PRISM_TEST_POSTGRES: postgresql://postgres:prism-ci-only@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install --require-hashes --only-binary=:all: -r requirements-runtime.txt
+          pip install -e ".[dev]"
+          pip check
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install web dependencies
+        working-directory: web
+        run: npm ci
+
+      - name: Build web
+        working-directory: web
+        run: npm run build
+
+      - name: Run backend tests
+        run: pytest -q
+
+      - name: Run benchmark corpus
+        run: python benchmarks/run_benchmark.py
+
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start production image
+        run: docker compose up -d --build --wait --wait-timeout 180
+      - name: Verify UI, API, source snapshots and persistence
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=http://127.0.0.1:8000
+          curl -fsS "$base/" | grep -q 'id="root"'
+          curl -fsS "$base/api/health"
+          version=$(curl -fsS -X POST "$base/api/datasets/demo/sales")
+          dataset=$(jq -r .dataset_id <<< "$version")
+          url="$base/api/datasets/$dataset/refresh"
+          curl -fsS -X PUT -H 'Content-Type: application/json' --data '{"source":"Example · sample_sales"}' "$url"
+          curl -fsS -X POST "$url" | jq -e '.status == "unchanged"'
+          docker compose stop
+          docker compose up -d --wait
+          curl -fsS "$url" | jq -e '.runs[0].status == "unchanged"'
+          test "$(docker compose exec -T prism id -u)" != 0
+      - name: Inspect container logs on failure
+        if: failure()
+        run: docker compose logs --tail=100
