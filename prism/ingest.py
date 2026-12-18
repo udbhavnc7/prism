@@ -9,8 +9,10 @@ always be traced back to the exact bytes it was computed from.
 from __future__ import annotations
 
 import hashlib
-from datetime import datetime, timezone
+import math
+from datetime import date, datetime, timezone
 from pathlib import Path
+from typing import Any
 
 import polars as pl
 
@@ -43,14 +45,7 @@ def read_tabular(path: Path) -> pl.DataFrame:
                 path, separator="\t", infer_schema_length=10_000, try_parse_dates=True
             )
         if suffix in {".xlsx", ".xlsm"}:
-            try:
-                return pl.read_excel(path)
-            except Exception:
-                # Fall back to the openpyxl reader when the Polars Excel engine
-                # is unavailable in this environment.
-                import pandas as pd
-
-                return pl.from_pandas(pd.read_excel(path, engine="openpyxl"))
+            return _read_excel_tabular(path)
         if suffix == ".parquet":
             return pl.read_parquet(path)
         if suffix == ".json":
@@ -62,6 +57,146 @@ def read_tabular(path: Path) -> pl.DataFrame:
     raise IngestError(
         f"Unsupported file type '{suffix}'. Supported: {', '.join(sorted(SUPPORTED_SUFFIXES))}"
     )
+
+
+def _is_blank_cell(value: Any) -> bool:
+    if value is None:
+        return True
+    return isinstance(value, str) and not value.strip()
+
+
+def _trim_row(row: tuple[Any, ...]) -> list[Any]:
+    cells = [
+        value.strip() if isinstance(value, str) else value
+        for value in row
+    ]
+    cells = [None if _is_blank_cell(value) else value for value in cells]
+    while cells and cells[-1] is None:
+        cells.pop()
+    return cells
+
+
+def _detect_header_index(rows: list[list[Any]]) -> int:
+    """Locate the table header row, skipping narrow title banners if present."""
+    preview = rows[:25]
+    max_width = max((len(r) for r in preview), default=0)
+    if max_width <= 1:
+        return 0
+
+    first_non_empty = sum(1 for v in preview[0] if v is not None)
+    if first_non_empty >= max_width:
+        return 0
+
+    best_idx = 0
+    best_score = (-1, -1)
+    for idx, row in enumerate(preview):
+        non_empty = sum(1 for v in row if v is not None)
+        text_cells = sum(1 for v in row if isinstance(v, str))
+        if non_empty >= 2 and non_empty >= max_width - 1 and text_cells >= 2:
+            return idx
+        score = (non_empty, text_cells)
+        if score > best_score:
+            best_score = score
+            best_idx = idx
+    return best_idx
+
+
+def _excel_column_series(name: str, values: list[Any]) -> pl.Series:
+    """Build a Polars Series tolerating mixed cell types inside an Excel column."""
+    non_null = [v for v in values if v is not None]
+    if not non_null:
+        return pl.Series(name, values, dtype=pl.String, strict=False)
+    if all(isinstance(v, bool) for v in non_null):
+        return pl.Series(name, values, dtype=pl.Boolean, strict=False)
+    if all(isinstance(v, int) and not isinstance(v, bool) for v in non_null):
+        return pl.Series(name, values, dtype=pl.Int64, strict=False)
+    if all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in non_null):
+        cleaned = [
+            float(v) if (v is not None and math.isfinite(float(v))) else None
+            for v in values
+        ]
+        return pl.Series(name, cleaned, dtype=pl.Float64, strict=False)
+    if all(isinstance(v, datetime) for v in non_null):
+        return pl.Series(name, values, dtype=pl.Datetime, strict=False)
+    if all(isinstance(v, date) and not isinstance(v, datetime) for v in non_null):
+        return pl.Series(name, values, dtype=pl.Date, strict=False)
+
+    # Mixed types (for example numeric values alongside string markers like 'A')
+    # must serialize cleanly as UTF-8 strings rather than raising pyarrow TypeError.
+    as_text: list[str | None] = []
+    for v in values:
+        if v is None:
+            as_text.append(None)
+        elif isinstance(v, float) and math.isfinite(v) and v.is_integer():
+            as_text.append(str(int(v)))
+        else:
+            as_text.append(str(v))
+    return pl.Series(name, as_text, dtype=pl.String, strict=False)
+
+
+def _read_excel_tabular(path: Path) -> pl.DataFrame:
+    """Read an Excel sheet directly via openpyxl, handling banners and mixed types."""
+    try:
+        import openpyxl
+    except ImportError:
+        return pl.read_excel(path)
+
+    wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+    try:
+        raw_rows: list[list[Any]] = []
+        candidates = [wb.active, *[ws for ws in wb.worksheets if ws is not wb.active]]
+        for ws in candidates:
+            if ws is None:
+                continue
+            sheet_rows: list[list[Any]] = []
+            for row in ws.iter_rows(values_only=True):
+                trimmed = _trim_row(row)
+                if trimmed:
+                    sheet_rows.append(trimmed)
+            if sheet_rows:
+                raw_rows = sheet_rows
+                break
+    finally:
+        wb.close()
+
+    if not raw_rows:
+        return pl.DataFrame()
+
+    header_idx = _detect_header_index(raw_rows)
+    header_raw = raw_rows[header_idx]
+    data_rows = raw_rows[header_idx + 1 :]
+    if not data_rows:
+        data_rows = []
+
+    width = max(len(header_raw), *(len(r) for r in data_rows)) if data_rows else len(header_raw)
+    active_cols = [
+        c
+        for c in range(width)
+        if (c < len(header_raw) and header_raw[c] is not None)
+        or any(c < len(r) and r[c] is not None for r in data_rows)
+    ]
+    if not active_cols:
+        return pl.DataFrame()
+
+    seen: dict[str, int] = {}
+    headers: list[str] = []
+    for pos, col_idx in enumerate(active_cols):
+        raw_name = header_raw[col_idx] if col_idx < len(header_raw) else None
+        base = str(raw_name).strip() if raw_name is not None else f"column_{pos + 1}"
+        if not base:
+            base = f"column_{pos + 1}"
+        count = seen.get(base, 0) + 1
+        seen[base] = count
+        headers.append(base if count == 1 else f"{base}_{count}")
+
+    series_list = [
+        _excel_column_series(
+            name,
+            [r[col_idx] if col_idx < len(r) else None for r in data_rows],
+        )
+        for name, col_idx in zip(headers, active_cols)
+    ]
+    return pl.DataFrame(series_list)
 
 
 def _enforce_limits(df: pl.DataFrame, settings: Settings) -> None:
