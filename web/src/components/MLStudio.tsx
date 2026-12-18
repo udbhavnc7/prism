@@ -5,6 +5,8 @@ import { api, ApiError } from "../api";
 import { formatValue, metricLabel, shortHash } from "../format";
 import EChartBox from "./EChartBox";
 import { PredictTester } from "./Registry";
+import { BorderBeam } from "./ui-kit/CraftworkMotion";
+import { AttractButton } from "./ui-kit/KokonutUI";
 import { JobProgressBar, pollJob } from "./modes/shared";
 import type {
   CandidateResult,
@@ -233,7 +235,8 @@ export default function MLStudio({
 
   return (
     <>
-      <section className="panel ask">
+      <section className="panel ask relative overflow-hidden">
+        {(busy || Boolean(target)) && <BorderBeam size={115} duration={11} />}
         <div className="ask__top-row">
           <div>
             <h2>ML Studio — Leakage-Aware AutoML</h2>
@@ -454,13 +457,12 @@ export default function MLStudio({
         )}
 
         <div className="ask__actions">
-          <button
-            className="btn btn--primary"
+          <AttractButton
             onClick={handlePreview}
             disabled={!version || !target || busy}
           >
             Inspect leakage &amp; preview plan
-          </button>
+          </AttractButton>
         </div>
 
         <JobProgressBar

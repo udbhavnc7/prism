@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { motion, useReducedMotion } from "framer-motion";
+import { Search } from "lucide-react";
 
 import { THEMES, type ThemeId } from "../theme";
+import { BorderBeam } from "./ui-kit/CraftworkMotion";
 import type { DatasetSummary, DemoDataset } from "../types";
 import type { AppMode } from "./WorkflowCoach";
 
@@ -53,6 +56,7 @@ export default function CommandPalette({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
+  const reduced = useReducedMotion();
 
   useEffect(() => {
     if (open) {
@@ -134,8 +138,16 @@ export default function CommandPalette({
       aria-label="Command palette"
       onClick={onClose}
     >
-      <div className="cmd-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="cmd-modal__head">
+      <motion.div
+        className="cmd-modal relative overflow-hidden"
+        initial={reduced ? undefined : { opacity: 0, scale: 0.97, y: -8 }}
+        animate={reduced ? undefined : { opacity: 1, scale: 1, y: 0 }}
+        transition={reduced ? undefined : { duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <BorderBeam size={100} duration={10} />
+        <div className="cmd-modal__head items-center gap-2">
+          <Search size={16} className="shrink-0 text-[var(--accent)]" aria-hidden="true" />
           <input
             ref={inputRef}
             type="text"
@@ -183,7 +195,7 @@ export default function CommandPalette({
             ))
           )}
         </ul>
-      </div>
+      </motion.div>
     </div>
   );
 }

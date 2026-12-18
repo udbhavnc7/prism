@@ -3,6 +3,8 @@ import { api } from "../api";
 import type { DatasetVersion, LibraryMetric, MetricDraft } from "../types";
 import { MetricEvidence } from "./MetricEvidence";
 import { messageOf } from "./modes/shared";
+import { NeatMeshBanner } from "./ui-kit/NeatMeshBanner";
+import { ShineBorder } from "./ui-kit/CraftworkMotion";
 
 interface Props {
   version: DatasetVersion | null;
@@ -81,9 +83,14 @@ export default function MetricLibrary({ version, onAsk }: Props) {
     return () => { active = false; };
   }, [version?.id, refresh]);
   return <>
-    <section className="dashboard-intro"><div><h1>Shared metrics</h1>
-      <p>Define a calculation once and use its name on any workspace dataset with matching columns.</p></div>
-      <button className="btn btn--primary" disabled={!version || editing !== null} onClick={() => setEditing("new")}>Define metric</button>
+    <section className="dashboard-intro dashboard-intro--ambient relative overflow-hidden">
+      <NeatMeshBanner opacity={0.82} speed={2.0} />
+      <ShineBorder borderWidth={1} duration={16} />
+      <div className="relative z-10">
+        <h1>Shared metrics</h1>
+        <p>Define a calculation once and use its name on any workspace dataset with matching columns.</p>
+      </div>
+      <button className="btn btn--primary relative z-10" disabled={!version || editing !== null} onClick={() => setEditing("new")}>Define metric</button>
     </section>
     {!version && <p className="notice">Select or upload a dataset to choose the formula columns.</p>}
     {error && <p role="alert" className="error-text">{error}</p>}

@@ -4,6 +4,8 @@ import type { EChartsOption } from "echarts";
 import { api, ApiError } from "../api";
 import { formatBytes, formatValue, shortHash } from "../format";
 import EChartBox from "./EChartBox";
+import { SmoothTabs } from "./ui-kit/KokonutUI";
+import { KineticLink } from "./ui-kit/SkiperUI";
 import type { ColumnProfile, DatasetRowsPreview, DatasetVersion } from "../types";
 
 const DTYPES = ["integer", "float", "boolean", "date", "datetime", "string"];
@@ -149,36 +151,29 @@ export default function DataExplorer({ version, onVersionPatched, onToast }: Pro
   return (
     <>
       <div className="row-between">
-        <nav className="subtabs" aria-label="Explorer views" style={{ marginBottom: 0 }}>
-          <button
-            className={sub === "schema" ? "subtab subtab--active" : "subtab"}
-            onClick={() => setSub("schema")}
-          >
-            Schema, Distributions &amp; PII
-          </button>
-          <button
-            className={sub === "rows" ? "subtab subtab--active" : "subtab"}
-            onClick={() => setSub("rows")}
-          >
-            Bounded Row Preview
-          </button>
-        </nav>
+        <SmoothTabs
+          ariaLabel="Explorer views"
+          value={sub}
+          onChange={(id) => setSub(id as "schema" | "rows")}
+          items={[
+            { id: "schema", label: "Schema, Distributions & PII" },
+            { id: "rows", label: "Bounded Row Preview" },
+          ]}
+        />
 
-        <div className="row-wrap">
-          <a
-            className="btn btn--soft btn--small"
+        <div className="row-wrap items-center gap-3">
+          <KineticLink
             href={api.exportVersionUrl(version.id, "csv")}
             download={`${version.dataset_id}_v${version.version}.csv`}
           >
             Export v{version.version} CSV
-          </a>
-          <a
-            className="btn btn--ghost btn--small"
+          </KineticLink>
+          <KineticLink
             href={api.exportVersionUrl(version.id, "parquet")}
             download={`${version.dataset_id}_v${version.version}.parquet`}
           >
             Parquet
-          </a>
+          </KineticLink>
         </div>
       </div>
 

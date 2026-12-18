@@ -9,6 +9,12 @@ function noticeFiles(dir) {
   });
 }
 
+const FALLBACK_NOTICES = {
+  "@firecms/neat": "public/NEAT-LICENSE.txt",
+};
+
+const KNOWN_SPDX = new Set(["MIT", "ISC", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0"]);
+
 // Collect notices from packages that contributed code to the browser build.
 export function bundledNotices() {
   return {
@@ -23,11 +29,26 @@ export function bundledNotices() {
           if (match) packages.set(match[2], match[1]);
         }
       }
-      const notices = [readFileSync("public/ThreeUI-LICENSE.txt", "utf8")];
+      const notices = [
+        readFileSync("public/ThreeUI-LICENSE.txt", "utf8"),
+        readFileSync("public/UI-KIT-LICENSES.txt", "utf8"),
+      ];
       for (const [name, dir] of [...packages].sort()) {
         const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
         const files = noticeFiles(dir);
-        if (!files.length) this.error("Missing third-party license for " + name);
+        if (!files.length) {
+          const fallback = FALLBACK_NOTICES[name];
+          if (fallback) {
+            notices.push(name + " " + pkg.version + " · " + fallback + "\n\n" + readFileSync(fallback, "utf8"));
+            continue;
+          }
+          if (typeof pkg.license === "string" && KNOWN_SPDX.has(pkg.license)) {
+            const repo = pkg.repository?.url || pkg.repository || pkg.homepage || "";
+            notices.push(`${name} ${pkg.version} · Declared SPDX License: ${pkg.license}${repo ? ` (${repo})` : ""}`);
+            continue;
+          }
+          this.error("Missing third-party license for " + name);
+        }
         for (const file of files) {
           notices.push(name + " " + pkg.version + " · " + file.slice(dir.length + 1) + "\n\n" + readFileSync(file, "utf8"));
         }

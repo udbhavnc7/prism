@@ -10,16 +10,28 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@firecms/neat": "^1.1.2",
+    "@react-spring/three": "^10.1.2",
+    "@react-three/fiber": "^8.18.0",
+    "@shadergradient/react": "^2.4.20",
     "@types/three": "^0.187.0",
+    "camera-controls": "^3.1.2",
+    "clsx": "^2.1.1",
     "echarts": "^6.1.0",
+    "framer-motion": "^15.0.3",
+    "lucide-react": "^1.94.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "three": "^0.187.0"
+    "tailwind-merge": "^3.7.3",
+    "three": "^0.187.0",
+    "three-stdlib": "^2.36.1"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.4",
+    "tailwindcss": "^4.3.5",
     "typescript": "^5.6.3",
     "vite": "^6.0.7"
   }

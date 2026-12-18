@@ -1,0 +1,34 @@
+PRISM UI Kit Component Attributions
+===================================
+
+1. ShaderGradient (@shadergradient/react)
+   Source: https://github.com/ruucm/shadergradient
+   License: MIT
+
+2. PatternCraft (CSS background grid & radial glow patterns)
+   Source: https://github.com/megh-bari/pattern-craft
+   License: MIT
+
+3. Neat (@firecms/neat)
+   Source: https://github.com/firecmsco/neat
+   License: MIT + Commons Clause v1.0
+
+4. Tailark (Dusk bento stats and editorial feature blocks)
+   Source: https://github.com/tailark/blocks
+   License: MIT
+
+5. Skiper UI (Kinetic links, View Transition theme reveal, motion reveal cards)
+   Source: https://skiper-ui.com
+   Attribution: Skiper UI (@gurvinder-singh02)
+
+6. Craftwork Curated UI (MagicUI BorderBeam, ShineBorder, NumberTicker; SmoothUI GlowHoverGrid)
+   Sources: https://craftwork.design/components, https://github.com/magicuidesign/magicui, https://github.com/educlopez/smoothui
+   License: MIT
+
+7. Kokonut UI (SmoothTabs, AttractButton, HoldButton, AILoadingState)
+   Source: https://github.com/kokonut-labs/kokonutui
+   License: MIT
+
+8. ThreeUI (RibbonFieldBackground, Meridian keycap, LumenCta, ConstellationAccent)
+   Source: https://github.com/MengTo/threeui
+   License: MIT

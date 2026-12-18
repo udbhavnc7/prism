@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { DatasetSummary, RefreshPolicy, RefreshStatus, SemanticColumn } from "../types";
 import { messageOf } from "./modes/shared";
+import { ShineBorder } from "./ui-kit/CraftworkMotion";
+import { NeatMeshBanner } from "./ui-kit/NeatMeshBanner";
 
 function Settings({ dataset, onChanged }: { dataset: string; onChanged: () => void }) {
   const [state, setState] = useState<RefreshStatus | null>(null);
@@ -91,8 +93,14 @@ export default function SourceRefresh({ datasets, initial, onChanged }: {
 }) {
   const [chosen, setChosen] = useState(initial ?? "");
   const dataset = datasets.find(d => d.dataset_id === chosen)?.dataset_id ?? datasets[0]?.dataset_id;
-  return <><section className="dashboard-intro"><div><h1>Source refreshes</h1>
-    <p>Check incoming data before publishing a snapshot for analysis and replay.</p></div></section>
+  return <><section className="dashboard-intro dashboard-intro--ambient relative overflow-hidden">
+    <NeatMeshBanner opacity={0.82} speed={2.0} />
+    <ShineBorder borderWidth={1} duration={16} />
+    <div className="relative z-10">
+      <h1>Source refreshes</h1>
+      <p>Check incoming data before publishing a snapshot for analysis and replay.</p>
+    </div>
+  </section>
     {dataset ? <><label className="field">Dataset<select value={dataset} onChange={e => setChosen(e.target.value)}>
       {datasets.map(d => <option key={d.dataset_id} value={d.dataset_id}>{d.name}</option>)}</select></label>
       <Settings key={dataset} dataset={dataset} onChanged={onChanged} /></> :

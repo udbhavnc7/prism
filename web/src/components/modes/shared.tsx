@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { api, ApiError } from "../../api";
+import { AILoadingState, type AgentStep } from "../ui-kit/KokonutUI";
 import { shortHash } from "../../format";
 import type { JobInfo } from "../../types";
 
@@ -124,6 +125,34 @@ export function JobProgressBar({
           ? 55
           : 15;
   const active = !TERMINAL_STATES.has(jobState);
+  const failed = jobState === "FAILED" || jobState === "CANCELLED";
+  const done = jobState === "SUCCEEDED";
+  const steps: AgentStep[] = [
+    {
+      id: "queue",
+      label: "Dispatch bounded job",
+      status: jobState === "QUEUED" ? "running" : "done",
+      detail: jobId ? shortHash(jobId) : undefined,
+    },
+    {
+      id: "exec",
+      label: "Execute over immutable snapshot",
+      status: failed
+        ? "error"
+        : done
+          ? "done"
+          : jobState === "RUNNING"
+            ? "running"
+            : "pending",
+      detail: stage ? stage.replace(/_/g, " ") : undefined,
+    },
+    {
+      id: "artifact",
+      label: "Verify & register artifact",
+      status: failed ? "error" : done ? "done" : "pending",
+      detail: `${pct}%`,
+    },
+  ];
   return (
     <div className="job-progress">
       <div className="job-progress__meta">
@@ -152,6 +181,7 @@ export function JobProgressBar({
           style={{ width: `${pct}%` }}
         />
       </div>
+      <AILoadingState steps={steps} />
     </div>
   );
 }

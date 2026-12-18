@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 
 export interface ToastItem {
   id: string;
@@ -31,23 +32,34 @@ export function ToastStack({
   toasts: ToastItem[];
   onDismiss: (id: string) => void;
 }) {
+  const reduced = useReducedMotion();
   if (toasts.length === 0) return null;
   return (
     <div className="toast-stack" role="status" aria-live="polite">
-      {toasts.map((t) => (
-        <div key={t.id} className={`toast toast--${t.tone}`}>
-          <span className="toast__dot" aria-hidden="true" />
-          <span className="toast__msg">{t.message}</span>
-          <button
-            type="button"
-            className="toast__close"
-            aria-label="Dismiss"
-            onClick={() => onDismiss(t.id)}
+      <AnimatePresence initial={false}>
+        {toasts.map((t) => (
+          <motion.div
+            key={t.id}
+            layout={!reduced}
+            initial={reduced ? undefined : { opacity: 0, y: 12, scale: 0.96 }}
+            animate={reduced ? undefined : { opacity: 1, y: 0, scale: 1 }}
+            exit={reduced ? undefined : { opacity: 0, y: 8, scale: 0.96 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            className={`toast toast--${t.tone}`}
           >
-            ×
-          </button>
-        </div>
-      ))}
+            <span className="toast__dot" aria-hidden="true" />
+            <span className="toast__msg">{t.message}</span>
+            <button
+              type="button"
+              className="toast__close"
+              aria-label="Dismiss"
+              onClick={() => onDismiss(t.id)}
+            >
+              ×
+            </button>
+          </motion.div>
+        ))}
+      </AnimatePresence>
     </div>
   );
 }

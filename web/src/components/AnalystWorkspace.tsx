@@ -3,6 +3,8 @@ import { useEffect, useMemo, useState } from "react";
 import { api, ApiError } from "../api";
 import PlanView from "./PlanView";
 import ResultView from "./ResultView";
+import { BorderBeam } from "./ui-kit/CraftworkMotion";
+import { AttractButton } from "./ui-kit/KokonutUI";
 import { JobProgressBar, pollJob } from "./modes/shared";
 import type {
   AnalysisBundle,
@@ -372,7 +374,8 @@ export default function AnalystWorkspace({
 
   return (
     <>
-      <section className="panel ask">
+      <section className="panel ask relative overflow-hidden">
+        {(busy || Boolean(version)) && <BorderBeam size={115} duration={11} />}
         <div className="ask__top-row">
           <label className="ask__label" htmlFor="question">
             Ask an analytical question
@@ -438,13 +441,12 @@ export default function AnalystWorkspace({
           >
             Preview plan
           </button>
-          <button
-            className="btn btn--primary"
+          <AttractButton
             onClick={handleRun}
             disabled={!version || busy || !question.trim()}
           >
             {busy ? "Working…" : "▶ Run analysis"}
-          </button>
+          </AttractButton>
         </div>
 
         <JobProgressBar

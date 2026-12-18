@@ -4,15 +4,16 @@ import Anomalies from "./Anomalies";
 import Clusters from "./Clusters";
 import Joins from "./Joins";
 import Scenarios from "./Scenarios";
+import { SmoothTabs } from "./ui-kit/KokonutUI";
 import type { DatasetSummary, DatasetVersion } from "../types";
 
 type Sub = "anomalies" | "clusters" | "scenarios" | "joins";
 
-const TABS: { value: Sub; label: string }[] = [
-  { value: "anomalies", label: "Anomalies" },
-  { value: "clusters", label: "Clusters" },
-  { value: "scenarios", label: "What-if" },
-  { value: "joins", label: "Joins" },
+const TABS: { id: Sub; label: string }[] = [
+  { id: "anomalies", label: "Anomalies" },
+  { id: "clusters", label: "Clusters" },
+  { id: "scenarios", label: "What-if" },
+  { id: "joins", label: "Joins" },
 ];
 
 interface Props {
@@ -25,17 +26,14 @@ export default function Explore({ version, datasets }: Props) {
 
   return (
     <>
-      <nav className="subtabs" aria-label="Explore modes">
-        {TABS.map((tab) => (
-          <button
-            key={tab.value}
-            className={sub === tab.value ? "subtab subtab--active" : "subtab"}
-            onClick={() => setSub(tab.value)}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </nav>
+      <div>
+        <SmoothTabs
+          ariaLabel="Explore modes"
+          value={sub}
+          onChange={(id) => setSub(id as Sub)}
+          items={TABS}
+        />
+      </div>
       {sub === "anomalies" ? (
         <Anomalies version={version} />
       ) : sub === "clusters" ? (

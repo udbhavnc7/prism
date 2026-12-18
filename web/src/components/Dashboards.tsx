@@ -6,6 +6,9 @@ import { api, ApiError } from "../api";
 import { formatValue, labelFor, shortHash } from "../format";
 import DashboardMetric from "./DashboardMetric";
 import ChartView from "./ChartView";
+import { NumberTicker, ShineBorder } from "./ui-kit/CraftworkMotion";
+import { NeatMeshBanner } from "./ui-kit/NeatMeshBanner";
+import { PatternCraftSurface } from "./ui-kit/PatternCraftSurface";
 import type {
   AnalysisPlan,
   ChartSpec,
@@ -297,16 +300,28 @@ export default function Dashboards({ onReplay, version }: { onReplay: (id: strin
 
   return (
     <>
-      <section className="dashboard-intro">
-        <div><h1>Saved dashboards</h1>
+      <section className="dashboard-intro dashboard-intro--ambient relative overflow-hidden">
+        <NeatMeshBanner opacity={0.85} speed={2.2} />
+        <PatternCraftSurface variant="dot-matrix-fade" opacity={0.25} />
+        <ShineBorder borderWidth={1} duration={16} />
+        <div className="relative z-10">
+          <h1>Saved dashboards</h1>
           <p>Collect charts from your analyses and inspect the evidence behind each one.</p>
         </div>
-        {dashboards && <dl className="dashboard-counts">
-          <div><dt>Dashboards</dt><dd>{dashboards.length}</dd></div>
-          <div><dt>Pinned charts</dt><dd>{dashboards.reduce((sum, board) => sum + board.items.length, 0)}</dd></div>
-        </dl>}
-        {error && <p className="error-text">{error}</p>}
-        {notice && <p className="notice-text">{notice}</p>}
+        {dashboards && (
+          <dl className="dashboard-counts relative z-10">
+            <div>
+              <dt>Dashboards</dt>
+              <dd><NumberTicker value={dashboards.length} /></dd>
+            </div>
+            <div>
+              <dt>Pinned charts</dt>
+              <dd><NumberTicker value={dashboards.reduce((sum, board) => sum + board.items.length, 0)} /></dd>
+            </div>
+          </dl>
+        )}
+        {error && <p className="error-text relative z-10">{error}</p>}
+        {notice && <p className="notice-text relative z-10">{notice}</p>}
       </section>
 
       {dashboards === null ? (

@@ -1,5 +1,6 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
 import { bundledNotices } from "./bundledNotices.mjs";
 
 // The UI talks to the FastAPI backend through `/api`, which the dev server
@@ -8,7 +9,24 @@ import { bundledNotices } from "./bundledNotices.mjs";
 const apiTarget = process.env.VITE_API_TARGET ?? "http://127.0.0.1:8000";
 
 export default defineConfig({
-  plugins: [react(), bundledNotices()],
+  plugins: [tailwindcss(), react(), bundledNotices()],
+  css: {
+    postcss: {
+      plugins: [],
+    },
+  },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          "vendor-three": ["three", "@react-three/fiber", "@shadergradient/react", "@react-spring/three", "three-stdlib", "camera-controls"],
+          "vendor-echarts": ["echarts"],
+          "vendor-motion": ["framer-motion", "lucide-react"],
+          "vendor-neat": ["@firecms/neat"],
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     proxy: {

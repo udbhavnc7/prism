@@ -2,6 +2,10 @@ import { useEffect, useRef, useState } from "react";
 
 import { api, ApiError } from "../api";
 import HeroScene from "./HeroScene";
+import { GlowHoverGrid, ShineBorder } from "./ui-kit/CraftworkMotion";
+import { MotionRevealCard } from "./ui-kit/SkiperUI";
+import { TailarkPathCard, TailarkStatsBento } from "./ui-kit/TailarkBento";
+import { LumenCta } from "./ui-kit/ThreeUIControls";
 import { formatBytes, shortHash } from "../format";
 import type { DatasetSummary, DatasetVersion, DemoDataset, JobInfo } from "../types";
 import type { AppMode } from "./WorkflowCoach";
@@ -86,6 +90,7 @@ export default function Workspace({
             if (file) onUpload(file);
           }}
         >
+          <ShineBorder borderWidth={1.5} duration={14} />
           <HeroScene />
           <div className="hero-content">
             <h1>Dataset <em>workspace</em></h1>
@@ -110,9 +115,11 @@ export default function Workspace({
                 <span>{uploading ? "Uploading…" : "↑  Upload dataset"}</span>
               </button>
               {version && (
-                <button className="btn btn--soft" onClick={() => onNavigate("data")}>
-                  Inspect Schema ({version.columns.length} cols) →
-                </button>
+                <LumenCta
+                  variant="ghost"
+                  label={`Inspect Schema (${version.columns.length} cols) →`}
+                  onClick={() => onNavigate("data")}
+                />
               )}
             </div>
             <small>Drag and drop · CSV, TSV, Excel, Parquet, JSON</small>
@@ -127,49 +134,54 @@ export default function Workspace({
             <span className="muted small">{demos.length} available</span>
           </div>
           {error && <p className="error-text">{error}</p>}
-          <div className="demo-grid">
-            {demos.map((demo) => {
-              const isML =
-                demo.workflow === "ml" ||
-                demo.slug === "churn" ||
-                demo.slug === "housing" ||
-                demo.domain.toLowerCase().includes("ml") ||
-                demo.domain.toLowerCase().includes("regression");
-              const primaryTarget: AppMode = isML ? "ml" : "analyst";
-              const primaryLabel = isML ? "Train model →" : "Analyze →";
-              return (
-                <div className="demo-card" key={demo.slug}>
-                  <div className="demo-cover" data-domain={demo.slug} aria-hidden="true">
-                    <i /><i /><i /><i /><i /><i /><i />
-                  </div>
-                  <div className="demo-card__head">
-                    <strong>{demo.title}</strong>
-                    <span className="chip chip--accent">{demo.domain}</span>
-                  </div>
-                  <p className="muted small">{demo.description}</p>
-                  <div className="row-wrap">
-                    <button
-                      className="btn btn--small btn--primary"
-                      disabled={loadingSlug !== null || uploading}
-                      onClick={() => void handleLoadDemo(demo, primaryTarget)}
-                    >
-                      {loadingSlug === demo.slug ? "Loading…" : primaryLabel}
-                    </button>
-                    <button
-                      className="btn btn--small btn--ghost"
-                      disabled={loadingSlug !== null || uploading}
-                      onClick={() => void handleLoadDemo(demo, "data")}
-                    >
-                      Inspect
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-            {demos.length === 0 && (
-              <p className="muted small">Upload your own dataset to begin.</p>
-            )}
-          </div>
+          {demos.length > 0 ? (
+            <GlowHoverGrid
+              className="demo-grid"
+              items={demos.map((demo, idx) => {
+                const isML =
+                  demo.workflow === "ml" ||
+                  demo.slug === "churn" ||
+                  demo.slug === "housing" ||
+                  demo.domain.toLowerCase().includes("ml") ||
+                  demo.domain.toLowerCase().includes("regression");
+                const primaryTarget: AppMode = isML ? "ml" : "analyst";
+                const primaryLabel = isML ? "Train model →" : "Analyze →";
+                return {
+                  id: demo.slug,
+                  element: (
+                    <MotionRevealCard key={demo.slug} delay={idx * 0.04} className="demo-card">
+                      <div className="demo-cover" data-domain={demo.slug} aria-hidden="true">
+                        <i /><i /><i /><i /><i /><i /><i />
+                      </div>
+                      <div className="demo-card__head">
+                        <strong>{demo.title}</strong>
+                        <span className="chip chip--accent">{demo.domain}</span>
+                      </div>
+                      <p className="muted small">{demo.description}</p>
+                      <div className="row-wrap">
+                        <button
+                          className="btn btn--small btn--primary"
+                          disabled={loadingSlug !== null || uploading}
+                          onClick={() => void handleLoadDemo(demo, primaryTarget)}
+                        >
+                          {loadingSlug === demo.slug ? "Loading…" : primaryLabel}
+                        </button>
+                        <button
+                          className="btn btn--small btn--ghost"
+                          disabled={loadingSlug !== null || uploading}
+                          onClick={() => void handleLoadDemo(demo, "data")}
+                        >
+                          Inspect
+                        </button>
+                      </div>
+                    </MotionRevealCard>
+                  ),
+                };
+              })}
+            />
+          ) : (
+            <p className="muted small">Upload your own dataset to begin.</p>
+          )}
         </section>
       </div>
 
@@ -186,68 +198,74 @@ export default function Workspace({
             </div>
           </div>
 
-          <div className="metric-grid">
-            <div className="metric metric--good">
-              <span className="metric__label">Rows</span>
-              <span className="metric__value">{version.rows.toLocaleString()}</span>
-              <span className="metric__sub">{formatBytes(version.size_bytes)}</span>
-            </div>
-            <div className="metric">
-              <span className="metric__label">Schema</span>
-              <span className="metric__value">{version.columns.length} cols</span>
-              <span className="metric__sub">
-                {measures.length} num · {dimensions.length} dim · {temporals.length} time
-              </span>
-            </div>
-            <div className={`metric ${totalNulls > 0 ? "metric--warn" : "metric--good"}`}>
-              <span className="metric__label">Quality</span>
-              <span className="metric__value">{totalNulls.toLocaleString()} nulls</span>
-              <span className="metric__sub">
-                {version.warnings.length} notice{version.warnings.length === 1 ? "" : "s"}
-              </span>
-            </div>
-          </div>
+          <TailarkStatsBento
+            className="spacer-top-sm"
+            items={[
+              {
+                id: "rows",
+                label: "Rows",
+                value: version.rows,
+                sub: formatBytes(version.size_bytes),
+                tone: "good",
+              },
+              {
+                id: "schema",
+                label: "Schema Columns",
+                value: version.columns.length,
+                suffix: " cols",
+                sub: `${measures.length} num · ${dimensions.length} dim · ${temporals.length} time`,
+              },
+              {
+                id: "quality",
+                label: "Null Cells",
+                value: totalNulls,
+                sub: `${version.warnings.length} notice${version.warnings.length === 1 ? "" : "s"}`,
+                tone: totalNulls > 0 ? "warn" : "good",
+              },
+            ]}
+          />
 
           <div className="workflow-cards spacer-top-sm">
-            <article className="workflow-card">
-              <div className="workflow-card__eyebrow">Sales &amp; Analytics Path</div>
-              <strong>Ask, Filter, Pin &amp; Forecast</strong>
-              <p className="muted small">
-                Compile plain-English questions into validated SQL plans, scan statistical insights,
-                and pin charts to live dashboards.
-              </p>
-              <div className="row-wrap">
-                <button className="btn btn--primary btn--small" onClick={() => onNavigate("analyst")}>
-                  AI Analyst →
-                </button>
-                <button className="btn btn--soft btn--small" onClick={() => onNavigate("insights")}>
-                  Insights
-                </button>
-                <button className="btn btn--soft btn--small" onClick={() => onNavigate("forecast")}>
-                  Forecast
-                </button>
-              </div>
-            </article>
+            <TailarkPathCard
+              eyebrow="Sales & Analytics Path"
+              title="Ask, Filter, Pin & Forecast."
+              emphasis="Validated SQL proof on every chart."
+              description="Compile plain-English questions into validated SQL plans, scan statistical insights, and pin charts to live dashboards."
+              featured
+              actions={
+                <>
+                  <button className="btn btn--primary btn--small" onClick={() => onNavigate("analyst")}>
+                    AI Analyst →
+                  </button>
+                  <button className="btn btn--soft btn--small" onClick={() => onNavigate("insights")}>
+                    Insights
+                  </button>
+                  <button className="btn btn--soft btn--small" onClick={() => onNavigate("forecast")}>
+                    Forecast
+                  </button>
+                </>
+              }
+            />
 
-            <article className="workflow-card">
-              <div className="workflow-card__eyebrow">AutoML &amp; Diagnostics Path</div>
-              <strong>Leakage Gate, CV &amp; Live Scoring</strong>
-              <p className="muted small">
-                Preview target &amp; split safety, benchmark models vs dummy baseline, inspect ROC/residuals,
-                and score rows in Registry.
-              </p>
-              <div className="row-wrap">
-                <button className="btn btn--primary btn--small" onClick={() => onNavigate("ml")}>
-                  ML Studio →
-                </button>
-                <button className="btn btn--soft btn--small" onClick={() => onNavigate("explore")}>
-                  Anomalies / What-If
-                </button>
-                <button className="btn btn--ghost btn--small" onClick={() => onNavigate("registry")}>
-                  Registry
-                </button>
-              </div>
-            </article>
+            <TailarkPathCard
+              eyebrow="AutoML & Diagnostics Path"
+              title="Leakage Gate & Live Scoring."
+              emphasis="Strict CV + holdout validation."
+              description="Preview target & split safety, benchmark models vs dummy baseline, inspect ROC/residuals, and score rows in Registry."
+              actions={
+                <>
+                  <button className="btn btn--primary btn--small" onClick={() => onNavigate("ml")}>
+                    ML Studio →
+                  </button>
+                  <button className="btn btn--soft btn--small" onClick={() => onNavigate("explore")}>
+                    Anomalies / What-If
+                  </button>
+                  <button className="btn btn--ghost btn--small" onClick={() => onNavigate("registry")}>
+                    Registry
+                  </button>
+                </>
+              }
+            />
           </div>
         </section>
       )}

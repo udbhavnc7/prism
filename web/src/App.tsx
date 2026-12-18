@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useState } from "react";
+import { motion, useReducedMotion } from "framer-motion";
 
 import { api, ApiError } from "./api";
 import AnalystWorkspace from "./components/AnalystWorkspace";
@@ -18,6 +19,8 @@ import MLStudio from "./components/MLStudio";
 import ReplayWorkspace from "./components/ReplayWorkspace";
 import Registry from "./components/Registry";
 import { ToastStack, useToast } from "./components/Toast";
+import { PatternCraftSurface } from "./components/ui-kit/PatternCraftSurface";
+import { triggerThemeViewTransition } from "./components/ui-kit/SkiperUI";
 import WorkflowCoach, { type AppMode, type WorkflowProgress } from "./components/WorkflowCoach";
 import Workspace from "./components/Workspace";
 import { applyTheme, loadSavedTheme, type ThemeId } from "./theme";
@@ -209,6 +212,7 @@ export default function App() {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { toasts, push: pushToast, dismiss: dismissToast } = useToast();
+  const reducedMotion = useReducedMotion();
 
   const [progress, setProgress] = useState<WorkflowProgress>({
     inspectedData: false,
@@ -365,18 +369,33 @@ export default function App() {
           {NAV_GROUPS.map((group) => (
             <div key={group.section} className="rail-group">
               <div className="rail-group__title">{group.section}</div>
-              {group.items.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-current={mode === item.id ? "page" : undefined}
-                  className={`rail-link ${mode === item.id ? "is-active" : ""}`}
-                  onClick={() => navigate(item.id)}
-                >
-                  <NavIcon id={item.id} />
-                  <span>{item.label}</span>
-                </button>
-              ))}
+              {group.items.map((item) => {
+                const isActive = mode === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-current={isActive ? "page" : undefined}
+                    className={`rail-link relative ${isActive ? "is-active" : ""}`}
+                    onClick={() => navigate(item.id)}
+                  >
+                    {isActive && (
+                      <motion.span
+                        layoutId="prism-rail-pill"
+                        aria-hidden="true"
+                        transition={
+                          reducedMotion
+                            ? { duration: 0 }
+                            : { type: "spring", stiffness: 420, damping: 34 }
+                        }
+                        className="pointer-events-none absolute inset-0 -z-10 rounded-[inherit] border border-[color-mix(in_srgb,var(--accent)_42%,var(--line))] bg-[var(--accent-soft)]"
+                      />
+                    )}
+                    <NavIcon id={item.id} />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
             </div>
           ))}
         </nav>
@@ -393,7 +412,8 @@ export default function App() {
         </div>
       </aside>
 
-      <div className="studio-stage">
+      <div className="studio-stage relative">
+        <PatternCraftSurface variant="dashed-top-fade" opacity={0.85} />
         <header className="studio-bar">
           <div className="studio-bar__left">
             <button
@@ -538,7 +558,7 @@ export default function App() {
         demos={demos}
         onNavigate={navigate}
         onThemeChange={(nextTheme) => {
-          setTheme(nextTheme);
+          triggerThemeViewTransition(() => setTheme(nextTheme));
           pushToast(`Theme switched`, "info");
         }}
         onSelectDataset={(dsId) => void handleSelect(dsId)}

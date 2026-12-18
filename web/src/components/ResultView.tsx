@@ -3,6 +3,9 @@ import { useEffect, useState } from "react";
 
 import ChartView from "./ChartView";
 import PinToDashboard from "./PinToDashboard";
+import { BorderBeam } from "./ui-kit/CraftworkMotion";
+import { SmoothTabs } from "./ui-kit/KokonutUI";
+import { KineticLink } from "./ui-kit/SkiperUI";
 import { api } from "../api";
 import { formatValue, labelFor, shortHash } from "../format";
 import type { AnalysisBundle, AnalysisPlan, ChartSpec, DatasetVersion } from "../types";
@@ -72,7 +75,8 @@ export default function ResultView({
   }
 
   return (
-    <section className="panel result">
+    <section className="panel result relative overflow-hidden">
+      <BorderBeam size={110} duration={12} />
       <div className="result__head">
         <div>
           <span className="eyebrow">Executed Result</span>
@@ -85,25 +89,20 @@ export default function ResultView({
             </span>
           )}
           {baseChart && (
-            <div className="subtabs" style={{ marginBottom: 0 }} role="group" aria-label="Chart view">
-              {QUICK_CHARTS.map((ct) => (
-                <button
-                  key={ct}
-                  type="button"
-                  className={`subtab ${viewType === ct ? "subtab--active" : ""}`}
-                  onClick={() => setViewType(ct)}
-                >
-                  {ct}
-                </button>
-              ))}
-            </div>
+            <SmoothTabs
+              ariaLabel="Chart view"
+              compact
+              value={viewType}
+              onChange={(id) => setViewType(id as ChartSpec["type"])}
+              items={QUICK_CHARTS.map((ct) => ({ id: ct, label: ct }))}
+            />
           )}
         </div>
       </div>
 
       {plan?.metric && <MetricEvidence metric={plan.metric} />}
       <div className="result__pin">
-        <div className="row-wrap">
+        <div className="row-wrap items-center gap-2">
           <button className="btn btn--soft btn--small" onClick={() => onReplay(analysis.id)}>Replay &amp; compare</button>
           <PinToDashboard
             key={analysis.id}
@@ -121,20 +120,20 @@ export default function ResultView({
               Save PNG
             </button>
           )}
-          <a
-            className="btn btn--ghost btn--small"
+          <KineticLink
             href={api.analysisReportUrl(analysis.id, "md")}
             download={`prism-analysis-${analysis.id.slice(0, 8)}.md`}
+            className="ml-1"
           >
             Report .md
-          </a>
-          <a
-            className="btn btn--ghost btn--small"
+          </KineticLink>
+          <KineticLink
             href={api.analysisReportUrl(analysis.id, "json")}
             download={`prism-analysis-${analysis.id.slice(0, 8)}.json`}
+            className="ml-2"
           >
             Export .json
-          </a>
+          </KineticLink>
         </div>
       </div>
 

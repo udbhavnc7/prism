@@ -2,6 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 
 import { api, ApiError } from "../api";
 import { formatBytes } from "../format";
+import { NumberTicker } from "./ui-kit/CraftworkMotion";
+import { HoldButton } from "./ui-kit/KokonutUI";
+import { PatternCraftSurface } from "./ui-kit/PatternCraftSurface";
 import type {
   DatasetSummary,
   DatasetVersion,
@@ -24,7 +27,6 @@ function messageOf(error: unknown): string {
 export default function GovernanceOps({ datasets, version, onDatasetDeleted, onToast }: Props) {
   const [status, setStatus] = useState<SystemStatus | null>(null);
   const [contextPreview, setContextPreview] = useState<PlanContextPreview | null>(null);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -56,7 +58,6 @@ export default function GovernanceOps({ datasets, version, onDatasetDeleted, onT
     setError(null);
     try {
       const res = await api.deleteDataset(datasetId);
-      setConfirmDeleteId(null);
       onToast(`Purged dataset (${res.versions_removed} version artifact(s) removed).`, "info");
       onDatasetDeleted(datasetId);
       await loadAll();
@@ -83,31 +84,38 @@ export default function GovernanceOps({ datasets, version, onDatasetDeleted, onT
 
         {status && (
           <>
-            <div className="metric-grid spacer-top-sm">
-              <div className="metric metric--good">
+            <div className="metric-grid spacer-top-sm relative overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--panel-raised)] p-3">
+              <PatternCraftSurface variant="dot-matrix-fade" opacity={0.35} />
+              <div className="metric metric--good relative z-10">
                 <span className="metric__label">Latency p50 / p95</span>
                 <span className="metric__value">
-                  {status.latency_ms.p50 !== null ? `${status.latency_ms.p50}ms` : "—"}
+                  {status.latency_ms.p50 !== null ? (
+                    <NumberTicker value={status.latency_ms.p50} suffix="ms" />
+                  ) : "—"}
                   {" / "}
-                  {status.latency_ms.p95 !== null ? `${status.latency_ms.p95}ms` : "—"}
+                  {status.latency_ms.p95 !== null ? (
+                    <NumberTicker value={status.latency_ms.p95} suffix="ms" />
+                  ) : "—"}
                 </span>
                 <span className="metric__sub">{status.latency_ms.samples} completed jobs</span>
               </div>
-              <div className="metric">
+              <div className="metric relative z-10">
                 <span className="metric__label">Job Outcomes</span>
                 <span className="metric__value">
-                  {status.jobs.succeeded} / {status.jobs.total}
+                  <NumberTicker value={status.jobs.succeeded} /> / <NumberTicker value={status.jobs.total} />
                 </span>
                 <span className="metric__sub">
                   {status.jobs.failed} failed · {status.jobs.cancelled} cancelled
                 </span>
               </div>
-              <div className={`metric ${status.pii_redacted_columns > 0 ? "metric--warn" : "metric--good"}`}>
+              <div className={`metric relative z-10 ${status.pii_redacted_columns > 0 ? "metric--warn" : "metric--good"}`}>
                 <span className="metric__label">PII Columns Protected</span>
-                <span className="metric__value">{status.pii_redacted_columns}</span>
+                <span className="metric__value">
+                  <NumberTicker value={status.pii_redacted_columns} />
+                </span>
                 <span className="metric__sub">{status.privacy_mode.replace(/_/g, " ")}</span>
               </div>
-              <div className="metric">
+              <div className="metric relative z-10">
                 <span className="metric__label">Artifact Store</span>
                 <span className="metric__value">{formatBytes(status.storage_bytes)}</span>
                 <span className="metric__sub">
@@ -183,33 +191,13 @@ export default function GovernanceOps({ datasets, version, onDatasetDeleted, onT
                   </td>
                   <td className="num">
                     <div className="row-wrap" style={{ justifyContent: "flex-end" }}>
-                      {confirmDeleteId === ds.dataset_id ? (
-                        <>
-                          <button
-                            type="button"
-                            className="btn btn--danger btn--small"
-                            disabled={busyId === ds.dataset_id}
-                            onClick={() => void handleDeleteDataset(ds.dataset_id)}
-                          >
-                            {busyId === ds.dataset_id ? "Purging…" : "Confirm purge"}
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn--ghost btn--small"
-                            onClick={() => setConfirmDeleteId(null)}
-                          >
-                            Cancel
-                          </button>
-                        </>
-                      ) : (
-                        <button
-                          type="button"
-                          className="btn btn--danger btn--small"
-                          onClick={() => setConfirmDeleteId(ds.dataset_id)}
-                        >
-                          Purge dataset
-                        </button>
-                      )}
+                      <HoldButton
+                        disabled={busyId === ds.dataset_id}
+                        idleLabel={busyId === ds.dataset_id ? "Purging…" : "Hold to purge"}
+                        holdingLabel="Keep holding…"
+                        completeLabel="Purged"
+                        onHoldComplete={() => void handleDeleteDataset(ds.dataset_id)}
+                      />
                     </div>
                   </td>
                 </tr>
