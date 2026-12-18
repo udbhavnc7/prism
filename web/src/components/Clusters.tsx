@@ -4,6 +4,9 @@ import type { EChartsOption } from "echarts";
 import { api } from "../api";
 import { formatValue } from "../format";
 import EChartBox from "./EChartBox";
+import { BorderBeam } from "./ui-kit/CraftworkMotion";
+import { AttractButton } from "./ui-kit/KokonutUI";
+import { PatternCraftSurface } from "./ui-kit/PatternCraftSurface";
 import type { ClusterBundle, ClusterPlan, ClusterProposal, DatasetVersion } from "../types";
 import {
   Evidence,
@@ -206,13 +209,14 @@ export default function Clusters({ version }: Props) {
           </dl>
           <ProposalNotes {...proposal} />
           <div className="ask__actions">
-            <button
+            <AttractButton
+              type="button"
               className="btn btn--primary"
               onClick={() => void handleRun(proposal.plan as ClusterPlan)}
               disabled={busy}
             >
               {busy ? "Clustering…" : "Run this clustering"}
-            </button>
+            </AttractButton>
           </div>
         </section>
       )}
@@ -237,8 +241,10 @@ function ClusterReport({ bundle, version }: { bundle: ClusterBundle; version: Da
     : run.features.map((id) => version?.columns.find((c) => c.id === id)?.name ?? id);
 
   return (
-    <section className="panel result">
-      <div className="result__head">
+    <section className="panel result relative overflow-hidden">
+      <PatternCraftSurface variant="dashed-top-fade" opacity={0.18} />
+      <BorderBeam size={110} duration={9} />
+      <div className="result__head relative z-10">
         <h2>Clustering</h2>
         <span className="chip chip--accent">{run.k} clusters</span>
         <span className="chip">{manifest?.k_selected_by ?? "selected k"}</span>

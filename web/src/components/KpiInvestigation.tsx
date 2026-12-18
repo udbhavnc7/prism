@@ -2,6 +2,9 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { Investigation, InvestigationBranch, InvestigationOptions } from "../types";
 import { messageOf } from "./modes/shared";
+import { BorderBeam } from "./ui-kit/CraftworkMotion";
+import { AttractButton } from "./ui-kit/KokonutUI";
+import { PatternCraftSurface } from "./ui-kit/PatternCraftSurface";
 
 export default function KpiInvestigation({ replay }: { replay: string }) {
   const [options, setOptions] = useState<InvestigationOptions | null>(null);
@@ -34,11 +37,14 @@ export default function KpiInvestigation({ replay }: { replay: string }) {
     finally { setBusy(false); }
   }
   const dimensions = options?.dimensions ?? [];
-  return <section className="panel"><h3>Investigate KPI change</h3>
-    {error && <p role="alert" className="error-text">{error}</p>}
-    {options?.reason ? <p className="muted">{options.reason}</p> : options && <>
-      <p>Compare every matching row in both snapshots using the saved filters and metric definition.</p>
-      <fieldset className="field-stack" disabled={busy}>
+  return <section className="panel relative overflow-hidden">
+    <PatternCraftSurface variant="dashed-top-fade" opacity={0.18} />
+    {report && <BorderBeam size={105} duration={9} />}
+    <h3 className="relative z-10">Investigate KPI change</h3>
+    {error && <p role="alert" className="error-text relative z-10">{error}</p>}
+    {options?.reason ? <p className="muted relative z-10">{options.reason}</p> : options && <>
+      <p className="relative z-10">Compare every matching row in both snapshots using the saved filters and metric definition.</p>
+      <fieldset className="field-stack relative z-10" disabled={busy}>
         {options.saved.length > 0 && <label className="field">Saved investigations<select value="" onChange={e => void open(Number(e.target.value))}>
           <option value="" disabled>Reopen a breakdown</option>{options.saved.map(s => <option key={s.id} value={s.id}>{s.title} (#{s.id})</option>)}</select></label>}
         {branch && <div className="row-wrap"><span>Within {branch.dimension} = {String(branch.value ?? "(missing)")}</span>
@@ -46,7 +52,7 @@ export default function KpiInvestigation({ replay }: { replay: string }) {
         <label className="field">Break down by<select value={dimension} onChange={e => setDimension(e.target.value)}>
           {dimensions.filter(d => d.id !== branch?.dimension).map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
         <label className="field">Investigation note (optional)<input maxLength={1000} value={note} onChange={e => setNote(e.target.value)} /></label>
-        <button className="btn btn--primary" onClick={() => void open()}>{busy ? "Loading…" : "Run and save breakdown"}</button>
+        <AttractButton type="button" className="btn btn--primary" onClick={() => void open()}>{busy ? "Loading…" : "Run and save breakdown"}</AttractButton>
       </fieldset>
       {report && <><h4>{report.metric} by {report.dimension}{report.branch && " within " + report.branch.dimension + " = " + String(report.branch.value ?? "(missing)")}</h4>
         <p>Original {report.before} · Replay {report.after} · Net change <strong>{report.delta}</strong></p>

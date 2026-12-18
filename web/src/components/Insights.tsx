@@ -5,6 +5,10 @@ import { api, ApiError } from "../api";
 import { formatValue, shortHash } from "../format";
 import EChartBox from "./EChartBox";
 import { JobProgressBar, pollJob } from "./modes/shared";
+import { BorderBeam, NumberTicker } from "./ui-kit/CraftworkMotion";
+import { AttractButton } from "./ui-kit/KokonutUI";
+import { NeatMeshBanner } from "./ui-kit/NeatMeshBanner";
+import { PatternCraftSurface } from "./ui-kit/PatternCraftSurface";
 import type {
   DatasetVersion,
   EvidenceClass,
@@ -109,8 +113,9 @@ export default function Insights({ version }: Props) {
 
   return (
     <>
-      <section className="panel ask">
-        <label className="ask__label">Scan for insights</label>
+      <section className="panel ask relative overflow-hidden">
+        <NeatMeshBanner opacity={0.12} speed={1.4} />
+        <label className="ask__label relative z-10">Scan for insights</label>
         <div className="chips">
           {KINDS.map((kind) => (
             <button
@@ -166,13 +171,13 @@ export default function Insights({ version }: Props) {
             </>
           )}
           <div className="ask__actions">
-            <button
+            <AttractButton
               className="btn btn--primary"
               onClick={() => handleScan(proposal.plan as InsightScanPlan)}
               disabled={busy}
             >
               {busy ? "Scanning…" : "Run this scan"}
-            </button>
+            </AttractButton>
           </div>
         </section>
       )}
@@ -238,15 +243,21 @@ function ScanReport({ bundle }: { bundle: ScanBundle }) {
   const hypotheses = run.insights.filter((i) => i.evidence_class === "hypothesis");
 
   return (
-    <section className="panel result">
-      <div className="result__head">
+    <section className="panel result relative overflow-hidden">
+      <PatternCraftSurface variant="dot-matrix-fade" opacity={0.22} />
+      <BorderBeam size={110} duration={9} />
+      <div className="result__head relative z-10">
         <h2>Insight scan</h2>
         <span className="chip chip--accent">{run.kinds.length} kinds</span>
         {manifest && (
-          <span className="chip">{manifest.candidates_tested} candidates tested</span>
+          <span className="chip">
+            <NumberTicker value={manifest.candidates_tested} /> candidates tested
+          </span>
         )}
         {manifest && (
-          <span className="chip chip--warn">{manifest.reported} reported</span>
+          <span className="chip chip--warn">
+            <NumberTicker value={manifest.reported} /> reported
+          </span>
         )}
       </div>
 

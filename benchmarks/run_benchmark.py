@@ -10,6 +10,7 @@ Usage:
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 import tempfile
@@ -20,6 +21,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+import joblib  # noqa: E402
 from prism.anomaly.schemas import AnomalyPlan  # noqa: E402
 from prism.anomaly.service import AnomalyService  # noqa: E402
 from prism.cluster.schemas import ClusterPlan  # noqa: E402
@@ -29,8 +31,10 @@ from prism.forecast.schemas import ForecastPlan  # noqa: E402
 from prism.forecast.service import ForecastService  # noqa: E402
 from prism.insights.schemas import InsightScanPlan  # noqa: E402
 from prism.insights.service import InsightService  # noqa: E402
+from prism.metrics import MetricDraft, define_metric, evaluate_metric_on_version  # noqa: E402
 from prism.ml.schemas import TrainPlan  # noqa: E402
 from prism.ml.service import MLStudioService  # noqa: E402
+from prism.ml.trainer import evaluate_model_on_version  # noqa: E402
 from prism.multitable.schemas import JoinPlan  # noqa: E402
 from prism.multitable.service import MultiTableService  # noqa: E402
 from prism.scenario.schemas import ScenarioPlan  # noqa: E402
@@ -193,8 +197,33 @@ def run_mode(mode: str, ctx: dict, vid: str, case: dict) -> dict:
             check(m_val > b_val, f"{name}: model {m_val} <= baseline {b_val}")
         else:
             check(m_val < b_val, f"{name}: model {m_val} >= baseline {b_val}")
+        for req_key in case.get("expected_test_metrics", []):
+            check(run.test_metrics.get(req_key) is not None, f"{name}: missing extended metric {req_key}")
+        if case.get("check_calibration"):
+            check(run.calibration is not None and run.calibration.ece is not None, f"{name}: missing binary calibration")
+            result["checks"].append(f"ece={run.calibration.ece}")
+        if case.get("check_cv_gap"):
+            check(run.cv_test_gap is not None, f"{name}: missing cv_test_gap")
+            result["checks"].append(f"cv_gap={run.cv_test_gap}")
+        if case.get("check_model_evaluate"):
+            model = ctx["store"].get_model_for_run(run.id)
+            check(model is not None, f"{name}: missing registered model")
+            dv = ctx["analyst"].get_version(vid)
+            pipe = joblib.load(model.pipeline_path)
+            eval_out = evaluate_model_on_version(model, pipe, dv, ctx["analyst"].settings)
+            check(eval_out["rows_evaluated"] > 0 and eval_out["metrics"].get(primary) is not None, f"{name}: evaluate failed")
+            result["checks"].append(f"eval_rows={eval_out['rows_evaluated']}")
         result["checks"].append(f"{primary}={m_val}(base={b_val})")
         return result
+
+    if mode == "forecast":
+        for score in run.leaderboard:
+            if score.mae is not None:
+                check(score.mase is not None, f"{name}: missing mase on {score.model}")
+        if run.manifest and run.manifest.selected:
+            sel = next((s for s in run.leaderboard if s.model == run.manifest.selected), None)
+            if sel and sel.mase is not None:
+                result["checks"].append(f"mase={sel.mase}")
 
     manifest = run.manifest
     for field, expected in case.get("manifest_assertions", {}).items():
@@ -206,10 +235,47 @@ def run_mode(mode: str, ctx: dict, vid: str, case: dict) -> dict:
     return result
 
 
-def main() -> int:
+def run_metric_case(analyst: AnalystService, vid: str, case: dict) -> dict:
+    name = case["name"]
+    dv = analyst.get_version(vid)
+    draft = MetricDraft.model_validate({**case["draft"], "dataset_version": dv.id})
+    metric = define_metric(draft, dv, 1)
+    analyst.store.save_metric(dv.owner, metric)
+    check(metric.formula() == case["expected_formula"], f"{name}: formula {metric.formula()} != {case['expected_formula']}")
+
+    eval_res = evaluate_metric_on_version(
+        metric, dv, analyst.settings, group_by=case.get("group_by")
+    )
+    check(eval_res["valid"] is True, f"{name}: metric eval invalid: {eval_res['issues']}")
+    if "expected_overall" in case:
+        _assert_value(eval_res["overall_value"], case["expected_overall"], f"{name}: overall")
+    if case.get("group_by") and "expected_breakdown_rows" in case:
+        bd = eval_res["breakdown"]
+        check(bd is not None and bd["row_count"] == case["expected_breakdown_rows"], f"{name}: breakdown row count mismatch")
+
+    checks = [f"formula={metric.formula()}", f"overall={eval_res['overall_value']}"]
+    if question := case.get("nl_question"):
+        sub = analyst.submit(dv.id, question=question)
+        check(sub.job is not None, f"{name}: NL metric question expected job")
+        analyst.run_job(sub.job.id)
+        bundle = analyst.get_analysis_bundle(sub.analysis_id)
+        artifact = bundle["result"]
+        check(artifact is not None, f"{name}: missing NL artifact")
+        if "expected_nl_rows" in case:
+            check(artifact.row_count == case["expected_nl_rows"], f"{name}: nl rows {artifact.row_count}")
+        checks.append(f"nl_rows={artifact.row_count}")
+    return {"name": name, "ok": True, "checks": checks}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="PRISM deterministic benchmark runner.")
+    parser.add_argument("--json-out", type=Path, default=None, help="Optional JSON evaluation report path.")
+    args = parser.parse_args(argv)
+
     base = Path(__file__).parent
     cases = json.loads((base / "corpus.json").read_text(encoding="utf-8"))
     failures: list[tuple[str, str]] = []
+    report_records: list[dict[str, Any]] = []
     td_obj = tempfile.TemporaryDirectory(prefix="prism-bench-", ignore_cleanup_errors=True)
     try:
         settings = Settings(
@@ -225,6 +291,7 @@ def main() -> int:
         analyst = AnalystService(settings)
         ctx = {
             "store": analyst.store,
+            "analyst": analyst,
             "anomaly": AnomalyService(settings, store=analyst.store),
             "cluster": ClusterService(settings, store=analyst.store),
             "scenario": ScenarioService(settings, store=analyst.store),
@@ -259,12 +326,19 @@ def main() -> int:
                         if "plan" in case:
                             case["plan"]["dataset_version"] = vid
                     t0 = time.perf_counter()
-                    result = run_analysis(analyst, vid, case) if mode == "analysis" else run_mode(mode, ctx, vid, case)
+                    if mode == "analysis":
+                        result = run_analysis(analyst, vid, case)
+                    elif mode == "metric":
+                        result = run_metric_case(analyst, vid, case)
+                    else:
+                        result = run_mode(mode, ctx, vid, case)
                     dt_ms = (time.perf_counter() - t0) * 1000.0
                     latencies_ms.append(dt_ms)
+                    report_records.append({**result, "mode": mode, "latency_ms": round(dt_ms, 2)})
                     print(f"PASS {result['name']} ({dt_ms:.1f}ms): {'; '.join(result['checks'])}")
                 except Exception as exc:  # noqa: BLE001
                     failures.append((case.get("name", "<unknown>"), str(exc)))
+                    report_records.append({"name": case.get("name", "<unknown>"), "ok": False, "error": str(exc)})
                     print(f"FAIL {case.get('name', '<unknown>')}: {exc}")
         finally:
             analyst.store.close()
@@ -276,6 +350,19 @@ def main() -> int:
         p50 = ordered[len(ordered) // 2]
         p95 = ordered[min(len(ordered) - 1, int(len(ordered) * 0.95))]
         print(f"\nLatency summary: samples={len(ordered)}, p50={p50:.1f}ms, p95={p95:.1f}ms, max={ordered[-1]:.1f}ms")
+    if args.json_out:
+        args.json_out.parent.mkdir(parents=True, exist_ok=True)
+        args.json_out.write_text(
+            json.dumps(
+                {
+                    "passed": len(cases) - len(failures),
+                    "total": len(cases),
+                    "cases": report_records,
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
     print(f"{len(cases) - len(failures)}/{len(cases)} benchmark cases passed")
     return 1 if failures else 0
 

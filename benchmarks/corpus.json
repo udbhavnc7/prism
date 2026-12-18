@@ -249,7 +249,11 @@
       "split": { "strategy": "stratified", "test_size": 0.2, "seed": 42 },
       "primary_metric": "f1_macro",
       "cv_folds": 3
-    }
+    },
+    "expected_test_metrics": ["balanced_accuracy", "pr_auc", "log_loss", "brier_score"],
+    "check_calibration": true,
+    "check_cv_gap": true,
+    "check_model_evaluate": true
   },
   {
     "name": "ml_housing_regression_mae_beats_baseline",
@@ -262,6 +266,50 @@
       "split": { "strategy": "random", "test_size": 0.2, "seed": 42 },
       "primary_metric": "mae",
       "cv_folds": 3
-    }
+    },
+    "expected_test_metrics": ["r2", "rmse", "median_ae", "explained_variance", "mape"],
+    "check_cv_gap": true,
+    "check_model_evaluate": true
+  },
+  {
+    "name": "metric_ratio_profit_margin_sales",
+    "mode": "metric",
+    "dataset": "sales",
+    "draft": {
+      "name": "Profit margin",
+      "unit": "%",
+      "kind": "ratio",
+      "base_column": "profit",
+      "adjustments": [],
+      "denominator_column": "revenue",
+      "denominator_adjustments": [],
+      "scale": 100.0,
+      "date_column": "order_date"
+    },
+    "group_by": "region",
+    "expected_formula": "SUM(profit) / NULLIF(SUM(revenue), 0) × 100",
+    "expected_overall": 20.0,
+    "expected_breakdown_rows": 4,
+    "nl_question": "Profit margin by region",
+    "expected_nl_rows": 4
+  },
+  {
+    "name": "metric_mean_ticket_sales",
+    "mode": "metric",
+    "dataset": "sales",
+    "draft": {
+      "name": "Average ticket",
+      "unit": "USD",
+      "kind": "mean",
+      "base_column": "revenue",
+      "adjustments": [],
+      "date_column": "order_date"
+    },
+    "group_by": "region",
+    "expected_formula": "AVG(revenue)",
+    "expected_overall": 237.5,
+    "expected_breakdown_rows": 4,
+    "nl_question": "Average ticket by region",
+    "expected_nl_rows": 4
   }
 ]

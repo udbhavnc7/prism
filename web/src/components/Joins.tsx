@@ -2,6 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 
 import { api } from "../api";
 import { formatValue } from "../format";
+import { BorderBeam } from "./ui-kit/CraftworkMotion";
+import { AttractButton } from "./ui-kit/KokonutUI";
+import { PatternCraftSurface } from "./ui-kit/PatternCraftSurface";
 import type {
   DatasetSummary,
   DatasetVersion,
@@ -390,13 +393,14 @@ export default function Joins({ version, datasets }: Props) {
           </dl>
           <ProposalNotes {...proposal} />
           <div className="ask__actions">
-            <button
+            <AttractButton
+              type="button"
               className="btn btn--primary"
               onClick={() => void handleRun(proposal.plan as JoinPlan)}
               disabled={busy}
             >
               {busy ? "Joining…" : "Run this join"}
-            </button>
+            </AttractButton>
           </div>
         </section>
       )}
@@ -419,8 +423,10 @@ function JoinReport({ bundle, options }: { bundle: JoinBundle; options: VersionO
   const labelOf = (id: string) => options.find((option) => option.id === id)?.label ?? id;
 
   return (
-    <section className="panel result">
-      <div className="result__head">
+    <section className="panel result relative overflow-hidden">
+      <PatternCraftSurface variant="dashed-top-fade" opacity={0.18} />
+      <BorderBeam size={110} duration={9} />
+      <div className="result__head relative z-10">
         <h2>Joined dataset</h2>
         <span className="chip chip--accent">{run.mode}</span>
         {manifest && <span className="chip">{manifest.cardinality}</span>}

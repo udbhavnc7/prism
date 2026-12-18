@@ -102,6 +102,8 @@ class ModelScore(BaseModel):
     mae: float | None = None
     rmse: float | None = None
     mape: float | None = None
+    mase: float | None = None
+    directional_accuracy: float | None = None
     folds: int = 0
     selected: bool = False
 
@@ -150,9 +152,14 @@ class ForecastManifest(BaseModel):
     baseline: ForecastModel = BASELINE_MODEL
     baseline_mae: float | None = None
     selected_mae: float | None = None
+    baseline_rmse: float | None = None
+    selected_rmse: float | None = None
+    baseline_mape: float | None = None
+    selected_mape: float | None = None
     improvement_pct: float | None = None
     residual_std: float | None = None
     residual_count: int = 0
+    interval_coverage: float | None = None
     # Explicit statements the forecast rests on, surfaced rather than hidden.
     assumptions: list[str] = Field(default_factory=list)
     withheld: list[str] = Field(default_factory=list)

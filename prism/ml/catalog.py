@@ -76,15 +76,22 @@ DEFAULT_REGRESSION_METRIC = "r2"
 _METRICS = {
     "classification": (
         MetricSpec("f1_macro", "Macro F1", "f1_macro", True),
+        MetricSpec("balanced_accuracy", "Balanced accuracy", "balanced_accuracy", True),
         MetricSpec("accuracy", "Accuracy", "accuracy", True),
         MetricSpec("precision_macro", "Macro precision", "precision_macro", True),
         MetricSpec("recall_macro", "Macro recall", "recall_macro", True),
         MetricSpec("roc_auc", "ROC AUC (binary)", "roc_auc", True),
+        MetricSpec("pr_auc", "PR AUC (binary)", "average_precision", True),
+        MetricSpec("log_loss", "Log loss", "neg_log_loss", False),
+        MetricSpec("brier_score", "Brier score (binary)", "neg_brier_score", False),
     ),
     "regression": (
         MetricSpec("r2", "R²", "r2", True),
         MetricSpec("mae", "MAE", "neg_mean_absolute_error", False),
         MetricSpec("rmse", "RMSE", "neg_root_mean_squared_error", False),
+        MetricSpec("median_ae", "Median AE", "neg_median_absolute_error", False),
+        MetricSpec("explained_variance", "Explained variance", "explained_variance", True),
+        MetricSpec("mape", "MAPE", "neg_mean_absolute_percentage_error", False),
     ),
 }
 

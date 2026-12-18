@@ -4,6 +4,9 @@ import type { EChartsOption } from "echarts";
 import { api } from "../api";
 import { formatValue } from "../format";
 import EChartBox from "./EChartBox";
+import { BorderBeam } from "./ui-kit/CraftworkMotion";
+import { AttractButton } from "./ui-kit/KokonutUI";
+import { PatternCraftSurface } from "./ui-kit/PatternCraftSurface";
 import type {
   AnomalyBundle,
   AnomalyPlan,
@@ -263,13 +266,14 @@ export default function Anomalies({ version }: Props) {
           </dl>
           <ProposalNotes {...proposal} />
           <div className="ask__actions">
-            <button
+            <AttractButton
+              type="button"
               className="btn btn--primary"
               onClick={() => void handleRun(proposal.plan as AnomalyPlan)}
               disabled={busy}
             >
               {busy ? "Scanning…" : "Run this scan"}
-            </button>
+            </AttractButton>
           </div>
         </section>
       )}
@@ -293,8 +297,10 @@ function AnomalyReport({ bundle, version }: { bundle: AnomalyBundle; version: Da
     id ? version?.columns.find((c) => c.id === id)?.name ?? id : id ?? "all rows";
 
   return (
-    <section className="panel result">
-      <div className="result__head">
+    <section className="panel result relative overflow-hidden">
+      <PatternCraftSurface variant="dashed-top-fade" opacity={0.18} />
+      <BorderBeam size={110} duration={9} />
+      <div className="result__head relative z-10">
         <h2>Anomaly scan</h2>
         {manifest && <span className="chip chip--accent">{manifest.method}</span>}
         {manifest && <span className="chip">{nameOf(manifest.column)}</span>}

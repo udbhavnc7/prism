@@ -26,6 +26,7 @@ from .schemas import (
     AnalysisPlan,
     ColumnType,
     DatasetVersion,
+    MetricAdjustment,
     MetricDefinition,
     Filter,
     PeriodSpec,
@@ -86,14 +87,22 @@ class _Scope:
             )
         return '"' + name.replace('"', '""') + '"'
 
-    def measure(self, cid: str) -> str:
-        if self.metric is None or cid != self.metric.id:
-            return self.source(cid)
-        parts = [self.source(self.metric.base_column)]
-        for term in self.metric.adjustments:
+    def _term_expr(self, base_col: str, adjustments: list[MetricAdjustment]) -> str:
+        parts = [self.source(base_col)]
+        for term in adjustments:
             op = "+" if term.operation == "add" else "-"
             parts.extend([op, f"COALESCE({self.source(term.column)}, 0)"])
         return "(" + " ".join(parts) + ")"
+
+    def measure(self, cid: str) -> str:
+        if self.metric is None or cid != self.metric.id:
+            return self.source(cid)
+        return self._term_expr(self.metric.base_column, self.metric.adjustments)
+
+    def denominator(self) -> str:
+        if self.metric is None or not self.metric.denominator_column:
+            raise PlanValidationError("Ratio metric denominator column is missing.")
+        return self._term_expr(self.metric.denominator_column, self.metric.denominator_adjustments)
 
     def alias(self, name: str) -> str:
         if not _SAFE_IDENT_RE.match(name):
@@ -167,6 +176,11 @@ def _where_clause(filters: list[Filter], scope: _Scope) -> tuple[str, list[Any],
 
 
 def _aggregate_expr(agg: Aggregation, scope: _Scope) -> str:
+    if scope.metric is not None and agg.column == scope.metric.id and scope.metric.kind == "ratio":
+        num = scope.measure(agg.column)
+        den = scope.denominator()
+        scale = f" * {scope.metric.scale:g}" if scope.metric.scale != 1.0 else ""
+        return f"(CAST(SUM({num}) AS DOUBLE) / NULLIF(SUM({den}), 0){scale})"
     column = scope.measure(agg.column)
     if agg.func == "count":
         return f"COUNT({column})"
@@ -178,7 +192,18 @@ def _aggregate_expr(agg: Aggregation, scope: _Scope) -> str:
     return f"{func}({column})"
 
 
-def _period_expr(agg: Aggregation, cond: str, scope: _Scope) -> str:
+def _period_expr(
+    agg: Aggregation, cond: str, scope: _Scope, cond_den: str | None = None
+) -> str:
+    if scope.metric is not None and agg.column == scope.metric.id and scope.metric.kind == "ratio":
+        num = scope.measure(agg.column)
+        den = scope.denominator()
+        den_cond = cond_den if cond_den is not None else cond
+        scale = f" * {scope.metric.scale:g}" if scope.metric.scale != 1.0 else ""
+        return (
+            f"(CAST(SUM(CASE WHEN {cond} THEN {num} END) AS DOUBLE) / "
+            f"NULLIF(SUM(CASE WHEN {den_cond} THEN {den} END), 0){scale})"
+        )
     column = scope.measure(agg.column)
     if agg.func == "count":
         return f"COUNT(CASE WHEN {cond} THEN 1 END)"
@@ -282,8 +307,10 @@ def _compile_compare_periods(
     for agg in cp.metric_aggregations:
         for spec, suffix in ((cp.period_a, PERIOD_A_SUFFIX), (cp.period_b, PERIOD_B_SUFFIX)):
             cond = _period_condition(temporal_sql, spec, select_params)
+            is_ratio = scope.metric is not None and agg.column == scope.metric.id and scope.metric.kind == "ratio"
+            cond_den = _period_condition(temporal_sql, spec, select_params) if is_ratio else None
             select_terms.append(
-                f"{_period_expr(agg, cond, scope)} AS "
+                f"{_period_expr(agg, cond, scope, cond_den)} AS "
                 f"{scope.alias(period_column(agg, suffix))}"
             )
 

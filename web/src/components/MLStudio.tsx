@@ -5,10 +5,12 @@ import { api, ApiError } from "../api";
 import { formatValue, metricLabel, shortHash } from "../format";
 import EChartBox from "./EChartBox";
 import { PredictTester } from "./Registry";
-import { BorderBeam } from "./ui-kit/CraftworkMotion";
+import { BorderBeam, NumberTicker } from "./ui-kit/CraftworkMotion";
 import { AttractButton } from "./ui-kit/KokonutUI";
+import { PatternCraftSurface } from "./ui-kit/PatternCraftSurface";
 import { JobProgressBar, pollJob } from "./modes/shared";
 import type {
+  CalibrationCurve,
   CandidateResult,
   CurveData,
   DatasetVersion,
@@ -652,13 +654,25 @@ function RunReport({ bundle }: { bundle: TrainingBundle }) {
     (run.higher_is_better ? best > baseline : best < baseline);
 
   return (
-    <section className="panel result">
-      <div className="result__head">
+    <section className="panel result relative overflow-hidden">
+      <PatternCraftSurface variant="dashed-top-fade" opacity={0.2} />
+      <BorderBeam size={115} duration={9} />
+      <div className="result__head relative z-10">
         <h2>
           {run.selected ?? "Training run"} — {run.target_name}
         </h2>
         <div className="row-wrap">
           <span className="chip chip--accent">{run.task}</span>
+          {run.cv_test_gap != null && (
+            <span className="chip" title="CV mean minus holdout test score">
+              CV→test gap {formatValue(run.cv_test_gap)}
+            </span>
+          )}
+          {run.calibration?.ece != null && (
+            <span className="chip chip--ok" title="Expected calibration error">
+              ECE {run.calibration.ece.toFixed(3)}
+            </span>
+          )}
           <a
             className="btn btn--ghost btn--small"
             href={api.trainingReportUrl(run.id, "md")}
@@ -678,12 +692,14 @@ function RunReport({ bundle }: { bundle: TrainingBundle }) {
 
       {run.explanation && <p className="explanation">{run.explanation}</p>}
 
-      <div className="metric-grid">
+      <div className="metric-grid relative z-10">
         <MetricCard
           label={`${metricLabel(run.primary_metric)} (holdout)`}
+          rawValue={best}
           value={formatValue(best)}
           sub={`baseline ${formatValue(baseline)}`}
           better={improved}
+          highlight
         />
         {Object.entries(run.test_metrics)
           .filter(([key]) => key !== run.primary_metric)
@@ -691,6 +707,7 @@ function RunReport({ bundle }: { bundle: TrainingBundle }) {
             <MetricCard
               key={key}
               label={metricLabel(key)}
+              rawValue={value}
               value={formatValue(value)}
               sub={`baseline ${formatValue(run.baseline_metrics[key])}`}
               better={null}
@@ -721,7 +738,7 @@ function RunReport({ bundle }: { bundle: TrainingBundle }) {
         Ties are broken toward simpler models; the winner is scored on locked holdout exactly once.
       </p>
 
-      {(run.roc_curve || run.pr_curve) && (
+      {(run.roc_curve || run.pr_curve || run.calibration) && (
         <div className="chart-grid-2 spacer-top">
           {run.roc_curve && (
             <CurveChart
@@ -739,6 +756,9 @@ function RunReport({ bundle }: { bundle: TrainingBundle }) {
               yLabel="Precision"
               curve={run.pr_curve}
             />
+          )}
+          {run.calibration && run.calibration.x.length > 0 && (
+            <CalibrationChart calibration={run.calibration} />
           )}
         </div>
       )}
@@ -1043,21 +1063,104 @@ function RegressionPlot({
   return <EChartBox buildOption={buildOption} height={270} className="chart chart--compact" />;
 }
 
+function CalibrationChart({ calibration }: { calibration: CalibrationCurve }) {
+  const buildOption = useMemo(
+    () =>
+      (colors: import("../theme").ChartThemeColors): EChartsOption => {
+        const pts = calibration.x.map((x, idx) => [x, calibration.y[idx]]);
+        return {
+          color: [colors.ok, colors.muted],
+          title: {
+            text: `Calibration curve (ECE ${calibration.ece !== null ? calibration.ece.toFixed(3) : "—"})`,
+            textStyle: { color: colors.ink, fontSize: 13, fontWeight: 600 },
+            left: 8,
+            top: 4,
+          },
+          tooltip: {
+            trigger: "item",
+            backgroundColor: colors.panelRaised,
+            borderColor: colors.line,
+            textStyle: { color: colors.ink, fontSize: 12 },
+          },
+          grid: { left: 48, right: 20, top: 40, bottom: 40 },
+          xAxis: {
+            type: "value",
+            min: 0,
+            max: 1,
+            name: "Predicted probability",
+            nameLocation: "middle",
+            nameGap: 24,
+            nameTextStyle: { color: colors.muted, fontSize: 11 },
+            axisLabel: { color: colors.muted, fontSize: 11 },
+            splitLine: { lineStyle: { color: colors.line } },
+          },
+          yAxis: {
+            type: "value",
+            min: 0,
+            max: 1,
+            name: "Observed positive",
+            nameTextStyle: { color: colors.muted, fontSize: 11 },
+            axisLabel: { color: colors.muted, fontSize: 11 },
+            splitLine: { lineStyle: { color: colors.line } },
+          },
+          series: [
+            {
+              type: "line",
+              data: pts,
+              symbolSize: 7,
+              lineStyle: { width: 2.2, color: colors.ok },
+              itemStyle: { color: colors.ok },
+            },
+            {
+              type: "line",
+              data: [
+                [0, 0],
+                [1, 1],
+              ],
+              showSymbol: false,
+              lineStyle: { type: "dashed", width: 1.2, color: colors.muted },
+            },
+          ],
+        };
+      },
+    [calibration],
+  );
+  return <EChartBox buildOption={buildOption} height={270} className="chart chart--compact" />;
+}
+
 function MetricCard({
   label,
   value,
+  rawValue,
   sub,
   better,
+  highlight = false,
 }: {
   label: string;
   value: string;
+  rawValue?: number | null;
   sub: string;
   better: boolean | null;
+  highlight?: boolean;
 }) {
+  const canTick =
+    typeof rawValue === "number" &&
+    Number.isFinite(rawValue) &&
+    (rawValue === 0 || (Math.abs(rawValue) >= 0.01 && Math.abs(rawValue) < 1_000_000));
+  const decimals = canTick
+    ? Number.isInteger(rawValue)
+      ? 0
+      : Math.abs(rawValue) < 10
+        ? 3
+        : 2
+    : 0;
   return (
-    <div className="metric-card">
+    <div className="metric-card relative overflow-hidden">
+      {highlight && better === true && <BorderBeam size={72} duration={7} />}
       <div className="metric-card__label">{label}</div>
-      <div className="metric-card__value">{value}</div>
+      <div className="metric-card__value">
+        {canTick ? <NumberTicker value={rawValue} decimalPlaces={decimals} /> : value}
+      </div>
       <div className="metric-card__sub">
         {sub}
         {better === true && <span className="chip chip--ok">beats baseline</span>}

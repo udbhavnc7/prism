@@ -3,6 +3,9 @@ import { useEffect, useState } from "react";
 import { api, ApiError } from "../api";
 import ResultView from "./ResultView";
 import { JobProgressBar, pollJob } from "./modes/shared";
+import { BorderBeam } from "./ui-kit/CraftworkMotion";
+import { AttractButton } from "./ui-kit/KokonutUI";
+import { PatternCraftSurface } from "./ui-kit/PatternCraftSurface";
 import type {
   AnalysisBundle,
   AnalysisPlan,
@@ -210,9 +213,9 @@ export default function ExpertMode({ version, onReplay }: Props) {
               <button className="btn btn--soft" onClick={handleValidate} disabled={busy}>
                 Validate plan
               </button>
-              <button className="btn btn--primary" onClick={handleRun} disabled={busy}>
+              <AttractButton type="button" className="btn btn--primary" onClick={handleRun} disabled={busy}>
                 {busy ? "Working…" : "▶ Run valid plan"}
-              </button>
+              </AttractButton>
             </div>
             <JobProgressBar
               jobState={jobState}
@@ -225,8 +228,10 @@ export default function ExpertMode({ version, onReplay }: Props) {
       </section>
 
       {validation && (
-        <section className="panel">
-          <div className="result__head">
+        <section className="panel relative overflow-hidden">
+          <PatternCraftSurface variant="dashed-top-fade" opacity={0.18} />
+          {validation.valid && <BorderBeam size={95} duration={8} />}
+          <div className="result__head relative z-10">
             <h3>Independent validation</h3>
             <span className={validation.valid ? "chip chip--ok" : "chip chip--err"}>
               {validation.valid ? "valid" : "invalid"}

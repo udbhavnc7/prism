@@ -5,6 +5,9 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { AnalysisRun, Comparison, DatasetVersion, ReplayPreview, SavedAnalysis, SchemaChange } from "../types";
 import { messageOf, pollJob } from "./modes/shared";
+import { ShineBorder } from "./ui-kit/CraftworkMotion";
+import { NeatMeshBanner } from "./ui-kit/NeatMeshBanner";
+import { PatternCraftSurface } from "./ui-kit/PatternCraftSurface";
 
 function SchemaChanges({ changes }: { changes: SchemaChange[] }) {
   if (!changes.length) return <p className="muted small">Column names, types and roles match.</p>;
@@ -207,7 +210,15 @@ export default function ReplayWorkspace({ initialId, onVersionAdded }: { initial
     finally { setBusy(false); }
   }
   return <>
-    <section className="dashboard-intro"><div><h1>Replay &amp; compare</h1><p>Run a saved analysis on a newer snapshot and inspect each group side by side.</p></div></section>
+    <section className="dashboard-intro relative overflow-hidden">
+      <NeatMeshBanner opacity={0.14} speed={1.5} />
+      <PatternCraftSurface variant="dashed-top-fade" opacity={0.25} />
+      <ShineBorder borderWidth={1.5} duration={16} />
+      <div className="relative z-10">
+        <h1>Replay &amp; compare</h1>
+        <p>Run a saved analysis on a newer snapshot and inspect each group side by side.</p>
+      </div>
+    </section>
     <section className="panel replay-library"><label className="field">Saved analysis
       <select value={selected} onChange={e => setSelected(e.target.value)} disabled={!list.length}>
         {selected && !list.some(s => s.id === selected) && <option value={selected}>Selected analysis · {selected}</option>}

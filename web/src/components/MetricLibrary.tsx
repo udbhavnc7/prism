@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { DatasetVersion, LibraryMetric, MetricDraft } from "../types";
+import MetricEvaluator from "./MetricEvaluator";
 import { MetricEvidence } from "./MetricEvidence";
 import { messageOf } from "./modes/shared";
 import { NeatMeshBanner } from "./ui-kit/NeatMeshBanner";
@@ -105,5 +106,6 @@ export default function MetricLibrary({ version, onAsk }: Props) {
         <button className="btn btn--small" disabled={!version || editing !== null} onClick={() => setEditing(m.id)}>Edit definition</button>
       </div>
     </article>)}</div>
+    <MetricEvaluator metrics={metrics} version={version} onRefresh={() => setRefresh((n) => n + 1)} />
   </>;
 }

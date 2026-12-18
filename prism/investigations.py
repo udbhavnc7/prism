@@ -31,7 +31,13 @@ def context(service, replay_id, owner):
     plan = run.plan
     dimensions = []
     reason = None
-    if not plan or plan.operation != "aggregate" or len(plan.aggregations) != 1 or plan.aggregations[0].func != "sum":
+    if (
+        not plan
+        or plan.operation != "aggregate"
+        or len(plan.aggregations) != 1
+        or plan.aggregations[0].func != "sum"
+        or (plan.metric and plan.metric.kind != "additive")
+    ):
         reason = "Breakdowns are available for replays of one summed measure."
     else:
         for col in before.columns:

@@ -93,9 +93,21 @@ class DatasetVersion(BaseModel):
 MetricText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
 
 
+MetricKind = Literal["additive", "ratio", "mean"]
+
+
 class MetricAdjustment(BaseModel):
     operation: Literal["add", "subtract"]
     column: str
+
+
+def _format_metric_terms(
+    headers: dict[str, str], base_column: str, adjustments: list[MetricAdjustment]
+) -> str:
+    parts = [headers.get(base_column, base_column)]
+    for term in adjustments:
+        parts.extend(["+" if term.operation == "add" else "−", headers.get(term.column, term.column)])
+    return " ".join(parts)
 
 
 class MetricDefinition(BaseModel):
@@ -103,17 +115,30 @@ class MetricDefinition(BaseModel):
     revision: int = Field(ge=1)
     name: MetricText
     unit: MetricText
+    kind: MetricKind = "additive"
     base_column: str
     adjustments: list[MetricAdjustment] = Field(default_factory=list, max_length=12)
+    denominator_column: str | None = None
+    denominator_adjustments: list[MetricAdjustment] = Field(default_factory=list, max_length=12)
+    scale: float = Field(default=1.0, gt=0.0, le=1_000_000.0)
     date_column: str | None = None
     # Store original headers as well as parser IDs to catch renamed/colliding slugs.
     headers: dict[str, str]
 
+    def expected_aggregation(self) -> AggFunc:
+        return "mean" if self.kind == "mean" else "sum"
+
     def formula(self) -> str:
-        parts = [self.headers[self.base_column]]
-        for term in self.adjustments:
-            parts.extend(["+" if term.operation == "add" else "−", self.headers[term.column]])
-        return "SUM(" + " ".join(parts) + ")"
+        num = _format_metric_terms(self.headers, self.base_column, self.adjustments)
+        if self.kind == "mean":
+            return f"AVG({num})"
+        if self.kind == "ratio" and self.denominator_column:
+            den = _format_metric_terms(
+                self.headers, self.denominator_column, self.denominator_adjustments
+            )
+            mult = f" × {self.scale:g}" if self.scale != 1.0 else ""
+            return f"SUM({num}) / NULLIF(SUM({den}), 0){mult}"
+        return f"SUM({num})"
 
     def measure(self):
         return SemanticColumn(id=self.id, name=self.name, dtype=ColumnType.FLOAT, role=ColumnRole.MEASURE)

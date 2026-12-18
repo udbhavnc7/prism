@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 import joblib
 import numpy as np
 import pandas as pd
+from sklearn.calibration import calibration_curve
 from sklearn.compose import ColumnTransformer
 from sklearn.dummy import DummyClassifier, DummyRegressor
 from sklearn.ensemble import (
@@ -33,9 +34,14 @@ from sklearn.linear_model import LogisticRegression, Ridge
 from sklearn.metrics import (
     accuracy_score,
     average_precision_score,
+    balanced_accuracy_score,
+    brier_score_loss,
     confusion_matrix,
+    explained_variance_score,
     f1_score,
+    log_loss,
     mean_absolute_error,
+    median_absolute_error,
     precision_recall_curve,
     precision_score,
     r2_score,
@@ -56,10 +62,11 @@ from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
 
 from ..config import Settings
-from ..errors import PrismError, ResourceLimitError
+from ..errors import PlanValidationError, PrismError, ResourceLimitError
 from ..schemas import DatasetVersion
 from . import catalog, features
 from .schemas import (
+    CalibrationCurve,
     CandidateResult,
     ConfusionMatrix,
     CurveData,
@@ -361,12 +368,28 @@ def train(
     )
     fitted.fit(X_train, y_train)
 
-    test_metrics, confusion, classes, roc_data, pr_data, residuals = _evaluate(
-        plan.task, fitted, X_test, y_test, metric_key
+    test_metrics, confusion, classes, roc_data, pr_data, calibration_data, residuals = _evaluate(
+        plan.task, fitted, X_test, y_test
     )
     baseline_metrics = _baseline_metrics(
         plan, numeric_ids, categorical_ids, settings, X_train, y_train, X_test, y_test
     )
+
+    cv_test_gap: float | None = None
+    if selected.cv_mean is not None and test_metrics.get(metric_key) is not None:
+        cv_val = float(selected.cv_mean)
+        test_val = float(test_metrics[metric_key])  # type: ignore[arg-type]
+        cv_test_gap = round(cv_val - test_val if metric.higher_is_better else test_val - cv_val, 6)
+        if metric.higher_is_better and cv_test_gap > 0.15:
+            warnings.append(
+                f"Generalization gap: held-out {metric.label} ({test_val:.3f}) is "
+                f"{cv_test_gap:.3f} below CV mean ({cv_val:.3f}); check for overfitting or shift."
+            )
+        elif not metric.higher_is_better and cv_val > 0 and test_val > cv_val * 1.35:
+            warnings.append(
+                f"Generalization gap: held-out {metric.label} ({test_val:.3f}) exceeded "
+                f"CV mean ({cv_val:.3f}) by more than 35%."
+            )
 
     importances = _importances(
         fitted, X_test, y_test, feature_ids, dv, metric, settings, plan.random_state
@@ -434,7 +457,9 @@ def train(
         importances=importances_payload,
         roc_curve=roc_data,
         pr_curve=pr_data,
+        calibration=calibration_data,
         residual_plot=residuals,
+        cv_test_gap=cv_test_gap,
         subgroup_column=plan.subgroup_column,
         subgroup_metrics=subgroup_metrics,
         classes=classes,
@@ -514,14 +539,23 @@ def _downsample_curve(xs: np.ndarray, ys: np.ndarray, max_points: int = 60) -> t
     return [round(float(xs[i]), 4) for i in idx], [round(float(ys[i]), 4) for i in idx]
 
 
+def _safe_mape(y_true: np.ndarray, y_pred: np.ndarray) -> float | None:
+    mask = y_true != 0
+    if not mask.any():
+        return None
+    val = float(np.mean(np.abs((y_true[mask] - y_pred[mask]) / y_true[mask])))
+    return None if np.isnan(val) or np.isinf(val) else round(val, 6)
+
+
 def _evaluate(
-    task: str, fitted: Pipeline, X_test: pd.DataFrame, y_test: pd.Series, metric_key: str
+    task: str, fitted: Pipeline, X_test: pd.DataFrame, y_test: pd.Series
 ) -> tuple[
     dict[str, float | None],
     ConfusionMatrix | None,
     list[str],
     CurveData | None,
     CurveData | None,
+    CalibrationCurve | None,
     list[ResidualPoint],
 ]:
     predictions = fitted.predict(X_test)
@@ -530,12 +564,14 @@ def _evaluate(
     classes: list[str] = []
     roc_data: CurveData | None = None
     pr_data: CurveData | None = None
+    calibration: CalibrationCurve | None = None
     residuals: list[ResidualPoint] = []
 
     if task == "classification":
         labels = [str(c) for c in fitted.classes_]
         classes = labels
         metrics["accuracy"] = round(float(accuracy_score(y_test, predictions)), 6)
+        metrics["balanced_accuracy"] = round(float(balanced_accuracy_score(y_test, predictions)), 6)
         metrics["f1_macro"] = round(
             float(f1_score(y_test, predictions, average="macro", zero_division=0)), 6
         )
@@ -546,21 +582,65 @@ def _evaluate(
             float(recall_score(y_test, predictions, average="macro", zero_division=0)), 6
         )
         metrics["roc_auc"] = None
-        if len(labels) == 2 and hasattr(fitted, "predict_proba"):
+        metrics["pr_auc"] = None
+        metrics["log_loss"] = None
+        metrics["brier_score"] = None
+        if hasattr(fitted, "predict_proba"):
             try:
-                proba = fitted.predict_proba(X_test)[:, 1]
-                pos_label = fitted.classes_[1]
-                y_bin = (y_test == pos_label).astype(int)
-                auc_val = round(float(roc_auc_score(y_bin, proba)), 6)
-                metrics["roc_auc"] = auc_val
-                fpr, tpr, _ = roc_curve(y_bin, proba)
-                rx, ry = _downsample_curve(fpr, tpr)
-                roc_data = CurveData(x=rx, y=ry, auc=auc_val)
-                prec, rec, _ = precision_recall_curve(y_bin, proba)
-                pr_auc = round(float(average_precision_score(y_bin, proba)), 6)
-                # precision_recall_curve returns recall descending; reverse for plotting recall->precision
-                px, py = _downsample_curve(rec[::-1], prec[::-1])
-                pr_data = CurveData(x=px, y=py, auc=pr_auc)
+                proba_all = fitted.predict_proba(X_test)
+                try:
+                    metrics["log_loss"] = round(
+                        float(log_loss(y_test, proba_all, labels=list(fitted.classes_))), 6
+                    )
+                except Exception:
+                    metrics["log_loss"] = None
+                if len(labels) == 2:
+                    proba = proba_all[:, 1]
+                    pos_label = fitted.classes_[1]
+                    y_bin = (y_test == pos_label).astype(int)
+                    auc_val = round(float(roc_auc_score(y_bin, proba)), 6)
+                    metrics["roc_auc"] = auc_val
+                    fpr, tpr, _ = roc_curve(y_bin, proba)
+                    rx, ry = _downsample_curve(fpr, tpr)
+                    roc_data = CurveData(x=rx, y=ry, auc=auc_val)
+                    prec, rec, _ = precision_recall_curve(y_bin, proba)
+                    pr_auc = round(float(average_precision_score(y_bin, proba)), 6)
+                    metrics["pr_auc"] = pr_auc
+                    # precision_recall_curve returns recall descending; reverse for plotting recall->precision
+                    px, py = _downsample_curve(rec[::-1], prec[::-1])
+                    pr_data = CurveData(x=px, y=py, auc=pr_auc)
+                    metrics["brier_score"] = round(float(brier_score_loss(y_bin, proba)), 6)
+                    if len(y_bin) >= 15 and int(y_bin.nunique()) == 2:
+                        n_bins = min(8, max(3, len(y_bin) // 10))
+                        prob_true, prob_pred = calibration_curve(
+                            y_bin, proba, n_bins=n_bins, strategy="uniform"
+                        )
+                        edges = np.linspace(0.0, 1.0, n_bins + 1)
+                        bin_counts: list[int] = []
+                        for i in range(n_bins):
+                            lo, hi = edges[i], edges[i + 1]
+                            mask = (proba >= lo) & (proba <= hi if i == n_bins - 1 else proba < hi)
+                            cnt = int(mask.sum())
+                            if cnt > 0:
+                                bin_counts.append(cnt)
+                        ece: float | None = None
+                        if len(bin_counts) == len(prob_true) and sum(bin_counts) > 0:
+                            ece = round(
+                                float(
+                                    sum(
+                                        c * abs(float(t) - float(p))
+                                        for c, t, p in zip(bin_counts, prob_true, prob_pred)
+                                    )
+                                    / sum(bin_counts)
+                                ),
+                                6,
+                            )
+                        calibration = CalibrationCurve(
+                            x=[round(float(v), 4) for v in prob_pred],
+                            y=[round(float(v), 4) for v in prob_true],
+                            counts=bin_counts,
+                            ece=ece,
+                        )
             except Exception:
                 metrics["roc_auc"] = None
         matrix = confusion_matrix(y_test, predictions, labels=list(fitted.classes_))
@@ -568,14 +648,17 @@ def _evaluate(
             labels=labels, matrix=[[int(v) for v in row] for row in matrix.tolist()]
         )
     else:
-        metrics["r2"] = round(float(r2_score(y_test, predictions)), 6)
-        metrics["mae"] = round(float(mean_absolute_error(y_test, predictions)), 6)
-        metrics["rmse"] = round(float(root_mean_squared_error(y_test, predictions)), 6)
-        n_pts = min(len(y_test), 200)
+        y_arr = y_test.to_numpy(dtype=float)
+        p_arr = np.asarray(predictions, dtype=float)
+        metrics["r2"] = round(float(r2_score(y_arr, p_arr)), 6)
+        metrics["explained_variance"] = round(float(explained_variance_score(y_arr, p_arr)), 6)
+        metrics["mae"] = round(float(mean_absolute_error(y_arr, p_arr)), 6)
+        metrics["median_ae"] = round(float(median_absolute_error(y_arr, p_arr)), 6)
+        metrics["rmse"] = round(float(root_mean_squared_error(y_arr, p_arr)), 6)
+        metrics["mape"] = _safe_mape(y_arr, p_arr)
+        n_pts = min(len(y_arr), 200)
         if n_pts > 0:
-            step = max(1, len(y_test) // n_pts)
-            y_arr = y_test.to_numpy(dtype=float)
-            p_arr = np.asarray(predictions, dtype=float)
+            step = max(1, len(y_arr) // n_pts)
             for idx in range(0, len(y_arr), step):
                 if len(residuals) >= 200:
                     break
@@ -588,7 +671,86 @@ def _evaluate(
                         residual=round(a_v - p_v, 4),
                     )
                 )
-    return metrics, confusion, classes, roc_data, pr_data, residuals
+    return metrics, confusion, classes, roc_data, pr_data, calibration, residuals
+
+
+def evaluate_model_on_version(
+    model: ModelVersion,
+    fitted: Pipeline,
+    dv: DatasetVersion,
+    settings: Settings,
+    *,
+    limit: int | None = None,
+) -> dict[str, object]:
+    """Evaluate a registered model artifact on any schema-compatible dataset version."""
+    by_name = {c.name: c for c in dv.columns}
+    missing = [name for name in [*model.feature_names, model.target_name] if name not in by_name]
+    if missing:
+        raise PlanValidationError(
+            f"Dataset version '{dv.id}' is missing required column(s): {', '.join(missing)}."
+        )
+
+    feature_cols = [by_name[name] for name in model.feature_names]
+    target_col = by_name[model.target_name]
+    read_cols = list(dict.fromkeys([c.name for c in [*feature_cols, target_col]]))
+    row_cap = min(limit, settings.ml_max_rows) if limit is not None else settings.ml_max_rows
+    frame = pd.read_parquet(dv.parquet_path, columns=read_cols).head(row_cap)
+
+    if model.task == "classification":
+        raw_target = frame[target_col.name].astype("string")
+    else:
+        raw_target = pd.to_numeric(frame[target_col.name], errors="coerce")
+    valid = raw_target.notna()
+    dropped = int((~valid).sum())
+    frame = frame.loc[valid].reset_index(drop=True)
+    y_eval = raw_target.loc[valid].reset_index(drop=True)
+    if model.task == "classification":
+        y_eval = y_eval.astype("object")
+
+    if len(frame) < 5:
+        raise ResourceLimitError(
+            f"Only {len(frame)} usable row(s) found for evaluation; at least 5 are required."
+        )
+
+    rename = {col.name: model_col for col, model_col in zip(feature_cols, model.feature_columns)}
+    X_eval = pd.DataFrame(
+        {model_col: frame[col.name] for col, model_col in zip(feature_cols, model.feature_columns)}
+    )
+    _ = rename
+    metrics, confusion, _, roc_data, pr_data, calibration, residuals = _evaluate(
+        model.task, fitted, X_eval, y_eval
+    )
+    deltas: dict[str, float | None] = {}
+    for k, val in metrics.items():
+        base = model.metrics.get(k)
+        deltas[k] = round(float(val) - float(base), 6) if val is not None and base is not None else None
+
+    warnings: list[str] = []
+    if dropped:
+        warnings.append(f"{dropped:,} row(s) had missing '{model.target_name}' values and were excluded.")
+    if model.task == "classification" and model.classes:
+        unseen = sorted({str(v) for v in y_eval.unique()} - set(model.classes))
+        if unseen:
+            warnings.append(f"Snapshot contains target label(s) absent from training: {', '.join(unseen)}.")
+
+    return {
+        "model_id": model.id,
+        "dataset_version": dv.id,
+        "dataset_hash": dv.content_hash,
+        "task": model.task,
+        "target_name": model.target_name,
+        "rows_evaluated": len(frame),
+        "dropped_rows": dropped,
+        "metrics": metrics,
+        "registry_metrics": model.metrics,
+        "deltas": deltas,
+        "confusion": confusion.model_dump() if confusion else None,
+        "roc_curve": roc_data.model_dump() if roc_data else None,
+        "pr_curve": pr_data.model_dump() if pr_data else None,
+        "calibration": calibration.model_dump() if calibration else None,
+        "residual_plot": [r.model_dump() for r in residuals],
+        "warnings": warnings,
+    }
 
 
 def _subgroup_performance(
@@ -630,6 +792,10 @@ def _subgroup_performance(
                 val = round(float(mean_absolute_error(yt, yp)), 4)
             elif metric_key == "rmse":
                 val = round(float(root_mean_squared_error(yt, yp)), 4)
+            elif metric_key == "median_ae":
+                val = round(float(median_absolute_error(yt, yp)), 4)
+            elif metric_key == "mape":
+                val = _safe_mape(yt.to_numpy(dtype=float), np.asarray(yp, dtype=float))
             else:
                 val = round(float(r2_score(yt, yp)), 4) if yt.nunique() > 1 else None
         out.append(SubgroupMetric(group=str(label), n=n, metric_value=val))
@@ -659,19 +825,8 @@ def _baseline_metrics(
         ]
     )
     baseline.fit(X_train, y_train)
-    predictions = baseline.predict(X_test)
-    if plan.task == "classification":
-        return {
-            "accuracy": round(float(accuracy_score(y_test, predictions)), 6),
-            "f1_macro": round(
-                float(f1_score(y_test, predictions, average="macro", zero_division=0)), 6
-            ),
-        }
-    return {
-        "r2": round(float(r2_score(y_test, predictions)), 6),
-        "mae": round(float(mean_absolute_error(y_test, predictions)), 6),
-        "rmse": round(float(root_mean_squared_error(y_test, predictions)), 6),
-    }
+    metrics, _, _, _, _, _, _ = _evaluate(plan.task, baseline, X_test, y_test)
+    return metrics
 
 
 def _importances(

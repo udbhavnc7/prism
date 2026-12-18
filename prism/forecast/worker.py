@@ -305,6 +305,10 @@ def forecast(
     manifest.selected = selected
     manifest.baseline_mae = baseline_score.mae if baseline_score else None
     manifest.selected_mae = selected_score.mae if selected_score else None
+    manifest.baseline_rmse = baseline_score.rmse if baseline_score else None
+    manifest.selected_rmse = selected_score.rmse if selected_score else None
+    manifest.baseline_mape = baseline_score.mape if baseline_score else None
+    manifest.selected_mape = selected_score.mape if selected_score else None
     if manifest.baseline_mae not in (None, 0) and manifest.selected_mae is not None:
         manifest.improvement_pct = _round(
             (manifest.baseline_mae - manifest.selected_mae) / manifest.baseline_mae * 100.0, 4
@@ -323,6 +327,13 @@ def forecast(
     else:
         alpha = (1.0 - interval_level) / 2.0
         quantiles = (_quantile(residuals, alpha), _quantile(residuals, 1.0 - alpha))
+        covered = sum(
+            1
+            for actual, pred in pairs.get(selected, [])
+            if (pred + quantiles[0]) <= actual <= (pred + quantiles[1])
+        )
+        if pairs.get(selected):
+            manifest.interval_coverage = _round(covered / len(pairs[selected]), 4)
 
     projections = predict(selected, series, horizon, season)
     def _period(step: int) -> str | None:
@@ -453,6 +464,12 @@ def _rank(
 ) -> tuple[list[ModelScore], ForecastModel | None]:
     """Score every candidate and choose the lowest out-of-sample MAE."""
     scores: list[ModelScore] = []
+    baseline_pairs = pairs.get(BASELINE_MODEL, [])
+    baseline_mae = (
+        sum(abs(a - p) for a, p in baseline_pairs) / len(baseline_pairs)
+        if baseline_pairs
+        else None
+    )
     for model in candidates:
         observed = pairs.get(model, [])
         if not observed:
@@ -467,6 +484,23 @@ def _rank(
             if actual != 0
         ]
         mape = sum(percentage) / len(percentage) if percentage else None
+        mase = (mae / baseline_mae) if baseline_mae not in (None, 0) else None
+        dir_hits = 0
+        dir_total = 0
+        for idx in range(1, len(observed)):
+            prev_actual = observed[idx - 1][0]
+            curr_actual, curr_pred = observed[idx]
+            actual_diff = curr_actual - prev_actual
+            pred_diff = curr_pred - prev_actual
+            if actual_diff != 0 or pred_diff != 0:
+                dir_total += 1
+                if (
+                    (actual_diff > 0 and pred_diff > 0)
+                    or (actual_diff < 0 and pred_diff < 0)
+                    or (actual_diff == 0 and pred_diff == 0)
+                ):
+                    dir_hits += 1
+        dir_acc = (dir_hits / dir_total) if dir_total else None
         scores.append(
             ModelScore(
                 model=model,
@@ -474,6 +508,8 @@ def _rank(
                 mae=_round(mae, 6),
                 rmse=_round(rmse, 6),
                 mape=_round(mape, 6),
+                mase=_round(mase, 6),
+                directional_accuracy=_round(dir_acc, 4),
                 folds=n_folds,
             )
         )

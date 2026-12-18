@@ -118,6 +118,13 @@ class CurveData(BaseModel):
     auc: float | None = None
 
 
+class CalibrationCurve(BaseModel):
+    x: list[float]
+    y: list[float]
+    counts: list[int] = Field(default_factory=list)
+    ece: float | None = None
+
+
 class ResidualPoint(BaseModel):
     actual: float
     predicted: float
@@ -161,7 +168,9 @@ class TrainRun(BaseModel):
     importances: list[FeatureImportance] = Field(default_factory=list)
     roc_curve: CurveData | None = None
     pr_curve: CurveData | None = None
+    calibration: CalibrationCurve | None = None
     residual_plot: list[ResidualPoint] = Field(default_factory=list)
+    cv_test_gap: float | None = None
     subgroup_column: str | None = None
     subgroup_metrics: list[SubgroupMetric] = Field(default_factory=list)
     classes: list[str] = Field(default_factory=list)

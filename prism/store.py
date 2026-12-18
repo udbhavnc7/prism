@@ -224,6 +224,14 @@ class Store:
                 (owner, metric_id, revision)).fetchone()
         return MetricDefinition.model_validate_json(row["payload"]) if row else None
 
+    def list_metric_revisions(self, owner: str, metric_id: str) -> list[MetricDefinition]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT payload FROM metric_definitions WHERE owner=? AND metric_id=? ORDER BY revision DESC",
+                (owner, metric_id),
+            ).fetchall()
+        return [MetricDefinition.model_validate_json(row["payload"]) for row in rows]
+
     def latest_metrics(self, owner: str) -> list[MetricDefinition]:
         with self._lock:
             rows = self._conn.execute("""

@@ -2,6 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { api, ApiError } from "../api";
 import { formatValue, metricLabel, shortHash } from "../format";
+import ModelSnapshotEvaluator from "./ModelSnapshotEvaluator";
+import { BorderBeam } from "./ui-kit/CraftworkMotion";
+import { SmoothTabs } from "./ui-kit/KokonutUI";
+import { NeatMeshBanner } from "./ui-kit/NeatMeshBanner";
+import { PatternCraftSurface } from "./ui-kit/PatternCraftSurface";
 import type { ModelVersion, PredictResponse } from "../types";
 
 function messageOf(error: unknown): string {
@@ -58,13 +63,18 @@ export default function Registry({ onPredicted }: { onPredicted?: () => void } =
 
   return (
     <>
-      <section className="panel">
-        <h2>Model registry</h2>
-        <p className="muted small">
-          Every PRISM-trained model is registered with its pipeline, input schema and model
-          card, so the artifact behind each number can be downloaded, scored again and audited.
-        </p>
-        {error && <p className="error-text">{error}</p>}
+      <section className="panel relative overflow-hidden">
+        <NeatMeshBanner opacity={0.14} speed={1.5} />
+        <PatternCraftSurface variant="dashed-top-fade" opacity={0.26} />
+        <BorderBeam size={110} duration={9} />
+        <div className="relative z-10">
+          <h2>Model registry</h2>
+          <p className="muted small">
+            Every PRISM-trained model is registered with its pipeline, input schema and model
+            card, so the artifact behind each number can be downloaded, scored again and evaluated.
+          </p>
+        </div>
+        {error && <p className="error-text relative z-10">{error}</p>}
       </section>
 
       {models === null ? (
@@ -108,7 +118,10 @@ export default function Registry({ onPredicted }: { onPredicted?: () => void } =
             </ul>
             <div className="registry__detail">
               {selected ? (
-                <ModelCard model={selected} onPredicted={onPredicted} />
+                <>
+                  <ModelCard model={selected} onPredicted={onPredicted} />
+                  <ModelSnapshotEvaluator model={selected} />
+                </>
               ) : (
                 <p className="muted small">Select a model.</p>
               )}
@@ -395,22 +408,16 @@ export function PredictTester({ model, onPredicted }: { model: ModelVersion; onP
     <>
       <div className="result__head spacer-top">
         <h3>Score rows</h3>
-        <div className="subtabs">
-          <button
-            type="button"
-            className={`subtab ${mode === "form" ? "is-active" : ""}`}
-            onClick={() => setMode("form")}
-          >
-            Interactive Form
-          </button>
-          <button
-            type="button"
-            className={`subtab ${mode === "json" ? "is-active" : ""}`}
-            onClick={() => setMode("json")}
-          >
-            Batch JSON
-          </button>
-        </div>
+        <SmoothTabs
+          compact
+          ariaLabel="Score mode"
+          value={mode}
+          onChange={(id) => setMode(id as "form" | "json")}
+          items={[
+            { id: "form", label: "Interactive Form" },
+            { id: "json", label: "Batch JSON" },
+          ]}
+        />
       </div>
 
       {mode === "form" ? (

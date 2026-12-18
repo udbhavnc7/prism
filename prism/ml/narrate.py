@@ -13,8 +13,18 @@ from ..narrate import format_value
 from .schemas import TrainRun
 
 # Metric keys the trainer records, in the order prose should prefer them.
-_CLASSIFICATION_ORDER = ("f1_macro", "accuracy", "precision_macro", "recall_macro", "roc_auc")
-_REGRESSION_ORDER = ("r2", "mae", "rmse")
+_CLASSIFICATION_ORDER = (
+    "f1_macro",
+    "balanced_accuracy",
+    "accuracy",
+    "precision_macro",
+    "recall_macro",
+    "roc_auc",
+    "pr_auc",
+    "log_loss",
+    "brier_score",
+)
+_REGRESSION_ORDER = ("r2", "mae", "rmse", "median_ae", "explained_variance", "mape")
 
 
 def _benchmarks(run: TrainRun) -> list[tuple[str, float, float]]:
@@ -33,13 +43,20 @@ def _benchmarks(run: TrainRun) -> list[tuple[str, float, float]]:
 def _metric_label(key: str) -> str:
     return {
         "f1_macro": "macro F1",
+        "balanced_accuracy": "balanced accuracy",
         "accuracy": "accuracy",
         "precision_macro": "macro precision",
         "recall_macro": "macro recall",
         "roc_auc": "ROC AUC",
+        "pr_auc": "PR AUC",
+        "log_loss": "log loss",
+        "brier_score": "Brier score",
         "r2": "R²",
         "mae": "mean absolute error",
         "rmse": "root mean squared error",
+        "median_ae": "median absolute error",
+        "explained_variance": "explained variance",
+        "mape": "mean absolute percentage error",
     }.get(key, key)
 
 
@@ -121,6 +138,12 @@ def explain_run(run: TrainRun) -> str:
         sentences.append(
             f"{run.split.duplicate_overlap:,} held-out row(s) duplicate a training row "
             "exactly, so the held-out score is optimistic for those rows."
+        )
+
+    if run.calibration is not None and run.calibration.ece is not None:
+        sentences.append(
+            f"Probability calibration expected calibration error (ECE) is "
+            f"{format_value(run.calibration.ece)}."
         )
 
     if run.selected == "dummy":

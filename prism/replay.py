@@ -31,6 +31,9 @@ def compatibility(plan: AnalysisPlan, before: DatasetVersion, after: DatasetVers
         used.discard(plan.metric.id)
         used.add(plan.metric.base_column)
         used.update(a.column for a in plan.metric.adjustments)
+        if plan.metric.denominator_column:
+            used.add(plan.metric.denominator_column)
+        used.update(a.column for a in plan.metric.denominator_adjustments)
         if plan.metric.date_column:
             used.add(plan.metric.date_column)
     issues = []

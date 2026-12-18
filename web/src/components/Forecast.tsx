@@ -5,6 +5,10 @@ import { api, ApiError } from "../api";
 import { formatValue, shortHash } from "../format";
 import EChartBox from "./EChartBox";
 import { JobProgressBar, pollJob } from "./modes/shared";
+import { BorderBeam, NumberTicker } from "./ui-kit/CraftworkMotion";
+import { AttractButton } from "./ui-kit/KokonutUI";
+import { NeatMeshBanner } from "./ui-kit/NeatMeshBanner";
+import { PatternCraftSurface } from "./ui-kit/PatternCraftSurface";
 import type { ChartThemeColors } from "../theme";
 import type {
   BacktestFold,
@@ -317,13 +321,13 @@ export default function Forecast({ version }: Props) {
             </>
           )}
           <div className="ask__actions">
-            <button
+            <AttractButton
               className="btn btn--primary"
               onClick={() => handleRun(proposal.plan as ForecastPlan)}
               disabled={busy}
             >
               {busy ? "Forecasting…" : "Run this forecast"}
-            </button>
+            </AttractButton>
           </div>
         </section>
       )}
@@ -390,8 +394,11 @@ function ForecastReport({ bundle }: { bundle: ForecastBundle }) {
   const selected = run.leaderboard.find((score) => score.selected) ?? null;
 
   return (
-    <section className="panel result">
-      <div className="result__head">
+    <section className="panel result relative overflow-hidden">
+      <NeatMeshBanner opacity={0.1} speed={1.2} />
+      <PatternCraftSurface variant="dashed-top-fade" opacity={0.2} />
+      <BorderBeam size={115} duration={9} />
+      <div className="result__head relative z-10">
         <h2>Forecast</h2>
         {manifest && <span className="chip chip--accent">{manifest.time_grain} grain</span>}
         {manifest && <span className="chip">{manifest.series_length} periods</span>}
@@ -399,34 +406,41 @@ function ForecastReport({ bundle }: { bundle: ForecastBundle }) {
           <span className="chip">{manifest.backtest_folds} backtest folds</span>
         ) : null}
         {manifest?.selected && <span className="chip chip--ok">{manifest.selected}</span>}
+        {manifest?.interval_coverage != null && (
+          <span className="chip">Coverage {(manifest.interval_coverage * 100).toFixed(0)}%</span>
+        )}
       </div>
 
       {run.explanation && <p className="explanation">{run.explanation}</p>}
 
       {manifest && (
-        <div className="metric-grid">
+        <div className="metric-grid relative z-10">
           <Metric
             label="Selected model"
             value={manifest.selected ?? "none"}
-            sub={selected ? `MAE ${formatValue(selected.mae)}` : ""}
+            sub={selected ? `RMSE ${formatValue(selected.rmse)}` : ""}
           />
           <Metric
             label="Selected MAE"
+            rawValue={manifest.selected_mae}
             value={formatValue(manifest.selected_mae)}
             sub={`${manifest.residual_count} residuals`}
             tone="good"
           />
           <Metric
             label="Naive baseline MAE"
+            rawValue={manifest.baseline_mae}
             value={formatValue(manifest.baseline_mae)}
             sub="last-value benchmark"
           />
           <Metric
             label="Improvement"
+            rawValue={manifest.improvement_pct}
+            suffix="%"
             value={
               manifest.improvement_pct != null ? `${manifest.improvement_pct.toFixed(1)}%` : "—"
             }
-            sub="vs naive baseline"
+            sub={selected?.mase != null ? `MASE ${formatValue(selected.mase)}` : "vs naive baseline"}
             tone={manifest.improvement_pct != null && manifest.improvement_pct > 0 ? "good" : "warn"}
           />
         </div>
@@ -542,20 +556,31 @@ function ForecastReport({ bundle }: { bundle: ForecastBundle }) {
 function Metric({
   label,
   value,
+  rawValue,
+  suffix = "",
   sub,
   tone,
 }: {
   label: string;
   value: string;
+  rawValue?: number | null;
+  suffix?: string;
   sub: string;
   tone?: "good" | "warn";
 }) {
   const className =
     tone === "good" ? "metric metric--good" : tone === "warn" ? "metric metric--warn" : "metric";
+  const canTick =
+    typeof rawValue === "number" &&
+    Number.isFinite(rawValue) &&
+    (rawValue === 0 || (Math.abs(rawValue) >= 0.01 && Math.abs(rawValue) < 1_000_000));
+  const decimals = canTick ? (Number.isInteger(rawValue) ? 0 : 2) : 0;
   return (
     <div className={className}>
       <span className="metric__label">{label}</span>
-      <span className="metric__value">{value}</span>
+      <span className="metric__value">
+        {canTick ? <NumberTicker value={rawValue} decimalPlaces={decimals} suffix={suffix} /> : value}
+      </span>
       <span className="metric__sub">{sub}</span>
     </div>
   );
@@ -572,6 +597,8 @@ function Leaderboard({ scores }: { scores: ModelScore[] }) {
             <th className="num">MAE</th>
             <th className="num">RMSE</th>
             <th className="num">MAPE %</th>
+            <th className="num">MASE</th>
+            <th className="num">Dir. Acc</th>
             <th className="num">Folds</th>
           </tr>
         </thead>
@@ -585,6 +612,12 @@ function Leaderboard({ scores }: { scores: ModelScore[] }) {
               <td className="num">{formatValue(score.mae)}</td>
               <td className="num">{formatValue(score.rmse)}</td>
               <td className="num">{formatValue(score.mape)}</td>
+              <td className="num">{formatValue(score.mase)}</td>
+              <td className="num">
+                {score.directional_accuracy != null
+                  ? `${(score.directional_accuracy * 100).toFixed(0)}%`
+                  : "—"}
+              </td>
               <td className="num">{formatValue(score.folds)}</td>
             </tr>
           ))}

@@ -18,7 +18,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, Header, HTTPE
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from . import investigations, refresh
 from .anomaly.schemas import AnomalyPlan
@@ -32,14 +32,14 @@ from .forecast.schemas import ForecastPlan
 from .forecast.service import ForecastService
 from .insights.schemas import InsightScanPlan
 from .insights.service import InsightService
-from .metrics import MetricDraft, define_metric, binding_issues
+from .metrics import MetricDraft, define_metric, binding_issues, evaluate_metric_on_version
 from .ml.schemas import TrainPlan
 from .ml.service import MLStudioService
 from .multitable.schemas import JoinPlan
 from .multitable.service import MultiTableService
 from .scenario.schemas import ScenarioAdjustment, ScenarioPlan
 from .scenario.service import ScenarioService
-from .schemas import AnalysisPlan, ChartSpec, PlannerOutcome
+from .schemas import AnalysisPlan, ChartSpec, Filter, PlannerOutcome, TimeGrain
 from .service import AnalystService
 
 
@@ -107,6 +107,19 @@ class TrainingRequest(BaseModel):
 
 class PredictRequest(BaseModel):
     rows: list[dict[str, Any]]
+
+
+class ModelEvaluateRequest(BaseModel):
+    dataset_version: str
+    limit: int | None = None
+
+
+class MetricEvaluateRequest(BaseModel):
+    dataset_version: str
+    revision: int | None = None
+    group_by: str | None = None
+    time_grain: TimeGrain | None = None
+    filters: list[Filter] = Field(default_factory=list)
 
 
 class ScanPreviewRequest(BaseModel):
@@ -790,6 +803,40 @@ def build_app(
         service.store.save_metric(workspace, metric)
         return metric
 
+    @app.get("/metrics/{metric_id}/revisions", tags=["metrics"])
+    def list_metric_revisions(metric_id: str, owner: str | None = Depends(_owner_header),
+                              service: AnalystService = Depends(get_service)):
+        workspace = owner or "local"
+        revisions = service.store.list_metric_revisions(workspace, metric_id)
+        if not revisions:
+            raise NotFoundError(f"Metric '{metric_id}' was not found in this workspace.")
+        return {"revisions": [{**m.model_dump(), "formula": m.formula()} for m in revisions]}
+
+    @app.post("/metrics/{metric_id}/evaluate", tags=["metrics"])
+    def evaluate_metric(metric_id: str, request: MetricEvaluateRequest,
+                        owner: str | None = Depends(_owner_header),
+                        service: AnalystService = Depends(get_service)):
+        workspace = owner or "local"
+        dv = service.get_version(request.dataset_version, workspace)
+        revisions = service.store.list_metric_revisions(workspace, metric_id)
+        if not revisions:
+            raise NotFoundError(f"Metric '{metric_id}' was not found in this workspace.")
+        metric = (
+            next((m for m in revisions if m.revision == request.revision), None)
+            if request.revision is not None
+            else revisions[0]
+        )
+        if metric is None:
+            raise NotFoundError(f"Metric '{metric_id}' revision {request.revision} was not found.")
+        return evaluate_metric_on_version(
+            metric,
+            dv,
+            service.settings,
+            group_by=request.group_by,
+            time_grain=request.time_grain,
+            filters=request.filters,
+        )
+
     # -- analyses -------------------------------------------------------
 
     @app.get("/analyses", tags=["analyses"])
@@ -1129,6 +1176,21 @@ def build_app(
         model_id: str, request: PredictRequest, ml: MLStudioService = Depends(get_ml_service)
     ):
         return _predict(ml, model_id, request.rows)
+
+    @app.post("/models/{model_id}/evaluate", tags=["models"])
+    def evaluate_model(
+        model_id: str,
+        request: ModelEvaluateRequest,
+        owner_header: str | None = Depends(_owner_header),
+        ml: MLStudioService = Depends(get_ml_service),
+    ):
+        return _evaluate_model(
+            ml,
+            model_id,
+            request.dataset_version,
+            owner=owner_header,
+            limit=request.limit,
+        )
 
     @app.get("/models/{model_id}/download", tags=["models"])
     def download_model(model_id: str, ml: MLStudioService = Depends(get_ml_service)):
@@ -1712,6 +1774,8 @@ def _training_evidence(run) -> dict[str, Any]:
         "primary_metric": run.primary_metric,
         "test_metrics": run.test_metrics,
         "baseline_metrics": run.baseline_metrics,
+        "cv_test_gap": run.cv_test_gap,
+        "calibration_ece": run.calibration.ece if run.calibration else None,
         "split": run.split.model_dump() if run.split else None,
         "warnings": run.warnings,
         "library_versions": run.library_versions,
@@ -1836,6 +1900,25 @@ def _predict(ml: MLStudioService, model_id: str, rows: list[dict[str, Any]]) -> 
             for proba in probabilities
         ]
     return payload
+
+
+def _evaluate_model(
+    ml: MLStudioService,
+    model_id: str,
+    dataset_version: str,
+    *,
+    owner: str | None = None,
+    limit: int | None = None,
+) -> dict[str, Any]:
+    """Evaluate a registered pipeline against an immutable dataset snapshot."""
+    import joblib
+    from .ml.trainer import evaluate_model_on_version
+
+    model = ml.get_model(model_id)
+    dv = ml.get_version(dataset_version, owner=owner)
+    path = _trusted_model_path(ml, model)
+    pipeline = joblib.load(path)
+    return evaluate_model_on_version(model, pipeline, dv, ml.settings, limit=limit)
 
 
 def _evidence_summary(result) -> dict[str, Any] | None:
@@ -1973,6 +2056,10 @@ def _training_markdown_report(run, model) -> str:
     for k, v in run.test_metrics.items():
         b = run.baseline_metrics.get(k)
         lines.append(f"| {k} | {v} | {b} |")
+    if run.cv_test_gap is not None:
+        lines.append(f"\n- **CV-to-Holdout Generalization Gap ({run.primary_metric}):** `{run.cv_test_gap}`")
+    if run.calibration is not None and run.calibration.ece is not None:
+        lines.append(f"- **Probability Calibration ECE:** `{run.calibration.ece}`")
     lines.extend(["", "## Cross-Validation Leaderboard", "", "| Candidate | CV Mean | CV Std | Fit (s) | Selected |", "| --- | --- | --- | --- | --- |"])
     for c in run.leaderboard:
         lines.append(f"| {c.label} | {c.cv_mean} | {c.cv_std} | {c.fit_seconds} | {'YES' if c.selected else ''} |")

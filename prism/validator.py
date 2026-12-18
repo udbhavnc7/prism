@@ -214,9 +214,13 @@ def validate_plan(
         issues.items.extend(binding_issues(metric, dv))
         cp = plan.comparison_period
         aggregates = cp.metric_aggregations if cp and plan.operation == "compare_periods" else plan.aggregations
+        expected_func = metric.expected_aggregation()
         if (plan.operation not in {"aggregate", "compare_periods"} or len(aggregates) != 1
-                or aggregates[0].column != metric.id or aggregates[0].func != "sum"):
-            issues.error("METRIC_AGGREGATION", "Use the saved metric's SUM aggregation without changing its formula.")
+                or aggregates[0].column != metric.id or aggregates[0].func != expected_func):
+            issues.error(
+                "METRIC_AGGREGATION",
+                f"Use the saved metric's {expected_func.upper()} aggregation without changing its formula.",
+            )
         group_ids = plan.group_by + (cp.group_by if cp else [])
         if metric.id in group_ids + plan.target_columns or any(f.column == metric.id for f in plan.filters):
             issues.error("METRIC_SCOPE", "Use dataset columns for filters and grouping.")

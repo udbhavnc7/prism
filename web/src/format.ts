@@ -83,9 +83,15 @@ const METRIC_LABELS: Record<string, string> = {
   recall_macro: "Recall (macro)",
   balanced_accuracy: "Balanced accuracy",
   roc_auc: "ROC AUC",
+  pr_auc: "PR AUC",
+  log_loss: "Log loss",
+  brier_score: "Brier score",
   r2: "R²",
   rmse: "RMSE",
   mae: "MAE",
+  median_ae: "Median AE",
+  explained_variance: "Explained variance",
+  mape: "MAPE",
 };
 
 /** Friendly label for a metric key; unknown keys are de-snake_cased. */

@@ -139,11 +139,17 @@ export interface PeriodComparison {
   group_by: string[];
 }
 
+export type MetricKind = "additive" | "ratio" | "mean";
+
 export interface MetricDraft {
   name: string;
   unit: string;
+  kind?: MetricKind;
   base_column: string;
   adjustments: { operation: "add" | "subtract"; column: string }[];
+  denominator_column?: string | null;
+  denominator_adjustments?: { operation: "add" | "subtract"; column: string }[];
+  scale?: number;
   date_column: string | null;
 }
 export interface MetricDefinition extends MetricDraft {
@@ -154,6 +160,22 @@ export interface MetricDefinition extends MetricDraft {
 export interface LibraryMetric extends MetricDefinition {
   formula: string;
   issues: { message: string }[];
+}
+export interface MetricEvaluationResponse {
+  metric: MetricDefinition;
+  formula: string;
+  dataset_version: string;
+  valid: boolean;
+  issues: ValidationIssue[];
+  overall_value: number | null;
+  overall_sql: string | null;
+  breakdown: {
+    columns: string[];
+    rows: unknown[][];
+    row_count: number;
+    truncated: boolean;
+    sql: string;
+  } | null;
 }
 
 export interface AnalysisPlan {
@@ -512,6 +534,13 @@ export interface MLCatalog {
   regression: MLCatalogTask;
 }
 
+export interface CalibrationCurve {
+  x: number[];
+  y: number[];
+  counts: number[];
+  ece: number | null;
+}
+
 export interface TrainRun {
   id: string;
   job_id: string;
@@ -535,7 +564,9 @@ export interface TrainRun {
   importances: FeatureImportance[];
   roc_curve?: CurveData | null;
   pr_curve?: CurveData | null;
+  calibration?: CalibrationCurve | null;
   residual_plot?: ResidualPoint[];
+  cv_test_gap?: number | null;
   subgroup_column?: string | null;
   subgroup_metrics?: SubgroupMetric[];
   classes: string[];
@@ -543,6 +574,25 @@ export interface TrainRun {
   explanation: string | null;
   library_versions: Record<string, string>;
   created_at: string;
+}
+
+export interface ModelEvaluateResponse {
+  model_id: string;
+  dataset_version: string;
+  dataset_hash: string;
+  task: TrainTask;
+  target_name: string;
+  rows_evaluated: number;
+  dropped_rows: number;
+  metrics: Record<string, number | null>;
+  registry_metrics: Record<string, number | null>;
+  deltas: Record<string, number | null>;
+  confusion: ConfusionMatrix | null;
+  roc_curve: CurveData | null;
+  pr_curve: CurveData | null;
+  calibration: CalibrationCurve | null;
+  residual_plot: ResidualPoint[];
+  warnings: string[];
 }
 
 export interface ModelVersion {
@@ -573,6 +623,8 @@ export interface TrainEvidence {
   primary_metric: string;
   test_metrics: Record<string, number | null>;
   baseline_metrics: Record<string, number | null>;
+  cv_test_gap?: number | null;
+  calibration_ece?: number | null;
   split: SplitManifest | null;
   warnings: string[];
   library_versions: Record<string, string>;
@@ -805,6 +857,8 @@ export interface ModelScore {
   mae: number | null;
   rmse: number | null;
   mape: number | null;
+  mase?: number | null;
+  directional_accuracy?: number | null;
   folds: number;
   selected: boolean;
 }
@@ -846,9 +900,14 @@ export interface ForecastManifest {
   baseline: ForecastModel;
   baseline_mae: number | null;
   selected_mae: number | null;
+  baseline_rmse?: number | null;
+  selected_rmse?: number | null;
+  baseline_mape?: number | null;
+  selected_mape?: number | null;
   improvement_pct: number | null;
   residual_std: number | null;
   residual_count: number;
+  interval_coverage?: number | null;
   assumptions: string[];
   withheld: string[];
   warnings: string[];

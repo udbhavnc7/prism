@@ -2,7 +2,7 @@ import type {
   AnalysisBundle,
   RefreshPolicy, RefreshStatus, RefreshRun,
   Investigation, InvestigationDraft, InvestigationOptions,
-  MetricDraft, MetricDefinition, LibraryMetric,
+  MetricDraft, MetricDefinition, MetricEvaluationResponse, LibraryMetric,
   SavedAnalysis,
   Comparison,
   ReplayPreview,
@@ -43,6 +43,7 @@ import type {
   JoinSubmitRequest,
   JoinSubmitResponse,
   MLCatalog,
+  ModelEvaluateResponse,
   ModelVersion,
   PlanContextPreview,
   PlannerResult,
@@ -184,6 +185,18 @@ export const api = {
     }),
   metrics: (version?: string) => request<{metrics: LibraryMetric[]}>(
     "/metrics" + (version ? "?dataset_version=" + encodeURIComponent(version) : "")),
+  metricRevisions: (metricId: string) =>
+    request<{ revisions: (MetricDefinition & { formula: string })[] }>(
+      `/metrics/${encodeURIComponent(metricId)}/revisions`,
+    ),
+  evaluateMetric: (
+    metricId: string,
+    payload: { dataset_version: string; revision?: number | null; group_by?: string | null; time_grain?: string | null },
+  ) =>
+    request<MetricEvaluationResponse>(
+      `/metrics/${encodeURIComponent(metricId)}/evaluate`,
+      json("POST", payload),
+    ),
   saveMetric: (draft: MetricDraft, version: string, existing?: MetricDefinition) =>
     request<MetricDefinition>(existing ? `/metrics/${encodeURIComponent(existing.id)}?expected_revision=${existing.revision}` : "/metrics",
       json(existing ? "PUT" : "POST", { ...draft, dataset_version: version })),
@@ -234,6 +247,11 @@ export const api = {
     request<PredictResponse>(
       `/models/${encodeURIComponent(modelId)}/predict`,
       json("POST", { rows }),
+    ),
+  evaluateModel: (modelId: string, payload: { dataset_version: string; limit?: number }) =>
+    request<ModelEvaluateResponse>(
+      `/models/${encodeURIComponent(modelId)}/evaluate`,
+      json("POST", payload),
     ),
   /** Absolute URL for downloading the registered pipeline artifact. */
   modelDownloadUrl: (modelId: string) =>
