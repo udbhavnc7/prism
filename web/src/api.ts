@@ -18,6 +18,7 @@ import type {
   ClusterSubmitRequest,
   ClusterSubmitResponse,
   ColumnProfile,
+  CsvSeparator,
   Dashboard,
   DashboardBundle,
   DashboardCreateRequest,
@@ -66,6 +67,7 @@ import type {
   TrainSubmitResponse,
   TrainingBundle,
 } from "./types";
+import { datasetUploadForm } from "./csvUpload";
 
 const BASE: string = import.meta.env.VITE_API_BASE ?? "/api";
 
@@ -156,12 +158,8 @@ export const api = {
       json("PATCH", payload),
     ),
   version: (id: string) => request<DatasetVersion>(`/versions/${encodeURIComponent(id)}`),
-  upload: (file: File, datasetId?: string) => {
-    const form = new FormData();
-    form.append("file", file);
-    if (datasetId) form.append("dataset_id", datasetId);
-    return request<DatasetVersion>("/datasets", { method: "POST", body: form });
-  },
+  upload: (file: File, datasetId?: string, separator?: CsvSeparator) =>
+    request<DatasetVersion>("/datasets", { method: "POST", body: datasetUploadForm(file, datasetId, separator) }),
   planContext: (datasetVersion: string) =>
     request<PlanContextPreview>(`/plans/context/${encodeURIComponent(datasetVersion)}`),
   preview: (datasetVersion: string, question: string) =>

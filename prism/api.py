@@ -14,7 +14,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, Header, HTTPException, Query, UploadFile
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -39,7 +39,7 @@ from .multitable.schemas import JoinPlan
 from .multitable.service import MultiTableService
 from .scenario.schemas import ScenarioAdjustment, ScenarioPlan
 from .scenario.service import ScenarioService
-from .schemas import AnalysisPlan, ChartSpec, Filter, PlannerOutcome, TimeGrain
+from .schemas import AnalysisPlan, ChartSpec, CsvSeparator, Filter, PlannerOutcome, TimeGrain
 from .service import AnalystService
 
 
@@ -605,12 +605,17 @@ def build_app(
 
     @app.post("/datasets", tags=["datasets"])
     async def upload_dataset(
+        request: Request,
         file: UploadFile = File(...),
         dataset_id: str | None = Form(default=None),
         name: str | None = Form(default=None),
+        separator: CsvSeparator = Form(default=","),
         owner_header: str | None = Depends(_owner_header),
         service: AnalystService = Depends(get_service),
     ):
+        # FastAPI treats an empty form string as omitted; reject it explicitly.
+        if (await request.form()).get("separator") == "":
+            raise HTTPException(status_code=422, detail="CSV separator must not be empty.")
         cap = service.settings.max_upload_bytes
         if file.size is not None and file.size > cap:
             raise HTTPException(status_code=413, detail="Upload exceeds the configured byte limit.")
@@ -623,6 +628,7 @@ def build_app(
             dataset_id=dataset_id,
             name=name,
             owner=owner_header or "local",
+            separator=separator,
         )
 
     @app.get("/datasets/demos", tags=["datasets"])

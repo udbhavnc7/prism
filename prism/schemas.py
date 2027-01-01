@@ -64,6 +64,9 @@ class SemanticColumn(BaseModel):
         return self.dtype in TEMPORAL_TYPES
 
 
+CsvSeparator = Literal[",", ";", "\t", "|"]
+
+
 class DatasetVersion(BaseModel):
     """An immutable, content-addressed snapshot of an uploaded dataset."""
 
@@ -78,6 +81,7 @@ class DatasetVersion(BaseModel):
     created_at: datetime
     warnings: list[str] = Field(default_factory=list)
     owner: str = "local"
+    csv_separator: CsvSeparator | None = None
 
     def column(self, column_id: str) -> SemanticColumn | None:
         for c in self.columns:

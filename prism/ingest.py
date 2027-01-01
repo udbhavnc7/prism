@@ -12,14 +12,14 @@ import hashlib
 import math
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import polars as pl
 
 from .config import Settings
 from .errors import IngestError, ResourceLimitError
 from .profile import profile_frame
-from .schemas import DatasetVersion
+from .schemas import CsvSeparator, DatasetVersion
 
 SUPPORTED_SUFFIXES = {".csv", ".tsv", ".txt", ".xlsx", ".xlsm", ".parquet", ".json"}
 
@@ -34,12 +34,14 @@ def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def read_tabular(path: Path) -> pl.DataFrame:
+def read_tabular(path: Path, *, separator: CsvSeparator = ",") -> pl.DataFrame:
     """Read a supported tabular file into a Polars frame."""
     suffix = path.suffix.lower()
     try:
         if suffix == ".csv":
-            return pl.read_csv(path, infer_schema_length=10_000, try_parse_dates=True)
+            return pl.read_csv(
+                path, separator=separator, infer_schema_length=10_000, try_parse_dates=True
+            )
         if suffix in {".tsv", ".txt"}:
             return pl.read_csv(
                 path, separator="\t", infer_schema_length=10_000, try_parse_dates=True
@@ -232,6 +234,7 @@ def ingest_bytes(
     settings: Settings,
     *,
     owner: str = "local",
+    separator: CsvSeparator = ",",
 ) -> DatasetVersion:
     """Turn raw upload bytes into a persisted, profiled, immutable version."""
     validate_dataset_id(dataset_id)
@@ -245,13 +248,16 @@ def ingest_bytes(
     content_hash = sha256_bytes(data)
     name = Path(filename).name or "upload.csv"
     suffix = Path(name).suffix.lower()
+    csv_separator = separator if suffix == ".csv" else None
+    if suffix == ".csv" and csv_separator not in get_args(CsvSeparator):
+        raise IngestError("CSV separator must be comma, semicolon, tab or pipe.")
 
     # 1. quarantine: keep the original bytes, unmodified, for audit.
     quarantine = settings.uploads_dir / f"{dataset_id}_v{version}_{content_hash[:12]}{suffix}"
     quarantine.write_bytes(data)
 
     # 2. parse + validate against resource budgets.
-    df = _sanitize_frame(read_tabular(quarantine))
+    df = _sanitize_frame(read_tabular(quarantine, separator=separator))
     _enforce_limits(df, settings)
 
     # 3. profile.
@@ -282,4 +288,5 @@ def ingest_bytes(
         created_at=datetime.now(timezone.utc),
         warnings=warnings,
         owner=owner,
+        csv_separator=csv_separator,
     )

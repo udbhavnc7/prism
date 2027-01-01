@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { api } from "../api";
+import { csvSeparatorLabel } from "../csvUpload";
 import { formatBytes, shortHash } from "../format";
 import type { DatasetSummary, DatasetVersion } from "../types";
 
@@ -23,6 +24,7 @@ export default function DatasetPanel({
 }: Props) {
   const input = useRef<HTMLInputElement | null>(null);
   const [versions, setVersions] = useState<DatasetVersion[]>([]);
+  const separatorLabel = csvSeparatorLabel(version?.csv_separator);
 
   useEffect(() => {
     if (!version) {
@@ -119,6 +121,7 @@ export default function DatasetPanel({
             {version.rows.toLocaleString()} rows · {formatBytes(version.size_bytes)} ·{" "}
             {version.columns.length} cols · {shortHash(version.content_hash)}
           </p>
+          {separatorLabel && <p className="muted small">CSV separator: {separatorLabel}</p>}
 
           {version.warnings.length > 0 && (
             <ul className="warnings">

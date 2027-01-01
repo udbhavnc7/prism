@@ -3,6 +3,7 @@ import KpiInvestigation from "./KpiInvestigation";
 import { useEffect, useRef, useState } from "react";
 
 import { api } from "../api";
+import type { DatasetUpload } from "./CsvUploadDialog";
 import type { AnalysisRun, Comparison, DatasetVersion, ReplayPreview, SavedAnalysis, SchemaChange } from "../types";
 import { messageOf, pollJob } from "./modes/shared";
 import { ShineBorder } from "./ui-kit/CraftworkMotion";
@@ -114,8 +115,8 @@ function RunOnVersion({ id, target, onDone }: { id: string; target: string; onDo
   </div>;
 }
 
-function SavedRun({ id, onSaved, onVersionAdded }: {
-  id: string; onSaved: () => void; onVersionAdded: () => void;
+function SavedRun({ id, onSaved, onVersionAdded, uploadDataset }: {
+  id: string; onSaved: () => void; onVersionAdded: () => void; uploadDataset: DatasetUpload;
 }) {
   const [source, setSource] = useState<AnalysisRun | null>(null);
   const [versions, setVersions] = useState<DatasetVersion[]>([]);
@@ -147,7 +148,8 @@ function SavedRun({ id, onSaved, onVersionAdded }: {
     setUploading(true);
     setError("");
     try {
-      const next = await api.upload(revision, original.dataset_id);
+      const next = await uploadDataset(revision, original.dataset_id);
+      if (!next) return;
       setVersions(v => [...v, next]);
       setTarget(next.id);
       setComparison("");
@@ -182,7 +184,9 @@ function SavedRun({ id, onSaved, onVersionAdded }: {
   </>;
 }
 
-export default function ReplayWorkspace({ initialId, onVersionAdded }: { initialId: string | null; onVersionAdded: () => void }) {
+export default function ReplayWorkspace({ initialId, onVersionAdded, uploadDataset }: {
+  initialId: string | null; onVersionAdded: () => void; uploadDataset: DatasetUpload;
+}) {
   const [list, setList] = useState<SavedAnalysis[]>([]);
   const [selected, setSelected] = useState(initialId ?? "");
   const [hasMore, setHasMore] = useState(false);
@@ -229,6 +233,6 @@ export default function ReplayWorkspace({ initialId, onVersionAdded }: { initial
       {!selected && !busy && !error && <p>Run an analysis in AI Analyst to save its plan and result here.</p>}
       {error && <p role="alert" className="error-text">{error}</p>}
     </section>
-    {selected && <SavedRun key={selected} id={selected} onSaved={() => setRevision(v => v + 1)} onVersionAdded={onVersionAdded} />}
+    {selected && <SavedRun key={selected} id={selected} onSaved={() => setRevision(v => v + 1)} onVersionAdded={onVersionAdded} uploadDataset={uploadDataset} />}
   </>;
 }

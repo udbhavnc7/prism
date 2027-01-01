@@ -1,0 +1,105 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>CSV upload interaction tests</title>
+<!-- From web/: npm run dev, then open /tests/csv-upload.html. All dataset requests are mocked; no backend is needed. -->
+<pre id="results"></pre>
+<div id="root"></div>
+<script type="module">
+  import { act, createElement } from "react";
+  import { createRoot } from "react-dom/client";
+  import CsvUploadDialog, { useDatasetUpload } from "../src/components/CsvUploadDialog";
+
+  window.IS_REACT_ACT_ENVIRONMENT = true;
+  const root = createRoot(document.querySelector("#root"));
+  const results = document.querySelector("#results");
+  const requests = [];
+  let upload;
+  window.fetch = async (_url, init) => {
+    requests.push(init.body);
+    return new Response(JSON.stringify({ id: "synthetic:v1" }));
+  };
+
+  function Harness() {
+    const { uploadDataset, pendingFilename, finish } = useDatasetUpload();
+    upload = uploadDataset;
+    return pendingFilename === null ? null : createElement(CsvUploadDialog, {
+      filename: pendingFilename, onFinish: finish,
+    });
+  }
+
+  function check(value, message) {
+    if (!value) throw new Error(message);
+  }
+
+  function dialog() { return document.querySelector("dialog[open]"); }
+  async function start(filename, datasetId) {
+    let pending;
+    await act(async () => {
+      pending = upload(new File(["field;count\n\"a;b\";1"], filename), datasetId);
+    });
+    return { pending };
+  }
+  async function click(label) {
+    const button = [...dialog().querySelectorAll("button")].find(b => b.textContent === label);
+    check(button, "Missing button: " + label);
+    await act(async () => button.click());
+  }
+  await act(async () => root.render(createElement(Harness)));
+
+  async function run(name, fn) {
+    try {
+      await fn();
+      results.textContent += "PASS " + name + "\n";
+    } catch (error) {
+      results.textContent += "FAIL " + name + ": " + error.message + "\n";
+      if (dialog()) await click("Cancel");
+    }
+  }
+
+  await run("cancel before any request and default reset", async () => {
+    const { pending } = await start("sample.CSV");
+    check(dialog(), "No CSV dialog");
+    const select = dialog().querySelector("select");
+    check(select.value === ",", "Wrong default");
+    check([...select.options].map(o => o.value).join(":") === ",:;:\t:|", "Wrong options");
+    select.value = ";";
+    await act(async () => select.dispatchEvent(new Event("change", { bubbles: true })));
+    await click("Cancel");
+    check(await pending === null && requests.length === 0 && !dialog(), "Cancel sent a request");
+    const next = await start("another.csv");
+    check(dialog().querySelector("select").value === ",", "Old selection reused");
+    await click("Cancel");
+    await next.pending;
+  });
+
+  for (const separator of [",", ";", "\t", "|"]) {
+    await run("Confirm " + JSON.stringify(separator) + " for a revised dataset", async () => {
+      const { pending } = await start("synthetic.csv", "existing");
+      const select = dialog().querySelector("select");
+      const before = requests.length;
+      select.value = separator;
+      await act(async () => select.dispatchEvent(new Event("change", { bubbles: true })));
+      check(requests.length === before, "Upload started before confirmation");
+      await click("Upload CSV");
+      check((await pending).id === "synthetic:v1", "No imported version");
+      check(requests.length === before + 1 && !dialog(), "Wrong number of requests or dialog still open");
+      const form = requests.at(-1);
+      check(form.get("separator") === separator && form.get("dataset_id") === "existing", "Wrong form fields");
+      check(await form.get("file").text() === 'field;count\n"a;b";1', "File changed");
+    });
+  }
+
+  await run("Escape cancellation", async () => {
+    const before = requests.length;
+    const { pending } = await start("escape.csv");
+    await act(async () => dialog().dispatchEvent(new Event("cancel", { cancelable: true })));
+    check(await pending === null && requests.length === before && !dialog(), "Escape did not cancel");
+  });
+
+  await run("TSV bypasses CSV options and keeps original form", async () => {
+    const before = requests.length;
+    const { pending } = await start("sample.tsv");
+    check((await pending).id === "synthetic:v1", "No imported version");
+    check(!dialog() && requests.length === before + 1 && !requests.at(-1).has("separator"), "Changed TSV flow");
+  });
+</script>

@@ -23,6 +23,8 @@ export interface SemanticColumn {
   pii_type?: string | null;
 }
 
+export type CsvSeparator = "," | ";" | "\t" | "|";
+
 export interface DatasetVersion {
   id: string;
   dataset_id: string;
@@ -34,6 +36,7 @@ export interface DatasetVersion {
   columns: SemanticColumn[];
   created_at: string;
   warnings: string[];
+  csv_separator?: CsvSeparator | null;
 }
 
 export interface DatasetRowsPreview {

@@ -584,6 +584,27 @@ a {
   padding: 84px 16px 24px;
 }
 
+.csv-upload-dialog {
+  width: min(420px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  margin: auto;
+  padding: 20px;
+  overflow: auto;
+  background: var(--panel-raised);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lift);
+}
+
+.csv-upload-dialog::backdrop {
+  background: rgb(4 6 12 / 55%);
+  backdrop-filter: blur(6px);
+}
+
+.csv-upload-dialog h2 { margin-top: 0; }
+.csv-upload-dialog select { width: 100%; }
+
 .cmd-modal {
   width: 100%;
   max-width: 600px;

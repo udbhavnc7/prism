@@ -42,6 +42,7 @@ from .schemas import (
     AnalysisRun,
     ColumnRole,
     ColumnType,
+    CsvSeparator,
     DatasetVersion,
     Job,
     JobState,
@@ -217,6 +218,8 @@ class AnalystService:
         dataset_id: str | None = None,
         name: str | None = None,
         owner: str = "local",
+        *,
+        separator: CsvSeparator = ",",
     ) -> DatasetVersion:
         ds_id = dataset_id or _new_id("ds")
         validate_dataset_id(ds_id)
@@ -227,7 +230,9 @@ class AnalystService:
                     f"Dataset '{ds_id}' belongs to a different workspace owner."
                 )
         version = self.store.next_version_number(ds_id)
-        dv = ingest_bytes(filename, data, ds_id, version, self.settings, owner=owner)
+        dv = ingest_bytes(
+            filename, data, ds_id, version, self.settings, owner=owner, separator=separator
+        )
         self.store.save_dataset(ds_id, name or Path(filename).stem or ds_id, owner=owner)
         self.store.save_version(dv)
         return dv
@@ -548,6 +553,7 @@ class AnalystService:
             created_at=_utcnow(),
             warnings=list(dict.fromkeys([*warnings, *cast_warnings])),
             owner=dv.owner,
+            csv_separator=dv.csv_separator,
         )
         self.store.save_version(new_dv)
         return new_dv

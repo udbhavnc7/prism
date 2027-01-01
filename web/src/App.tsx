@@ -4,6 +4,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import { api, ApiError } from "./api";
 import AnalystWorkspace from "./components/AnalystWorkspace";
 import CommandPalette from "./components/CommandPalette";
+import CsvUploadDialog, { useDatasetUpload } from "./components/CsvUploadDialog";
 import ThemePicker from "./components/ThemePicker";
 import Dashboards from "./components/Dashboards";
 import DataExplorer from "./components/DataExplorer";
@@ -210,6 +211,7 @@ export default function App() {
   const [starterQuestion, setStarterQuestion] = useState<string | null>(null);
   const [suggestedTarget, setSuggestedTarget] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const { uploadDataset, pendingFilename, finish } = useDatasetUpload();
   const [error, setError] = useState<string | null>(null);
   const { toasts, push: pushToast, dismiss: dismissToast } = useToast();
   const reducedMotion = useReducedMotion();
@@ -268,7 +270,8 @@ export default function App() {
     setError(null);
     setUploading(true);
     try {
-      const uploaded = await api.upload(file);
+      const uploaded = await uploadDataset(file);
+      if (!uploaded) return;
       setVersion(uploaded);
       setStarterQuestion(null);
       setSuggestedTarget(null);
@@ -526,7 +529,7 @@ export default function App() {
           ) : mode === "refresh" ? (
             <SourceRefresh datasets={datasets} initial={version?.dataset_id} onChanged={refresh} />
           ) : mode === "replay" ? (
-            <ReplayWorkspace initialId={replaySource} onVersionAdded={refresh} />
+            <ReplayWorkspace initialId={replaySource} onVersionAdded={refresh} uploadDataset={uploadDataset} />
           ) : mode === "expert" ? (
             <ExpertMode version={version} onReplay={openReplay} />
           ) : mode === "explore" ? (
@@ -566,6 +569,7 @@ export default function App() {
       />
 
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
+      {pendingFilename !== null && <CsvUploadDialog filename={pendingFilename} onFinish={finish} />}
     </div>
   );
 }
